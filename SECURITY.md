@@ -54,7 +54,7 @@ Indica la versione (la trovi con Alt+Q, «Informazioni e limiti»), il browser, 
 Non sono difetti di sicurezza della copia ufficiale:
 
 - una copia modificata da altri: è proprio il caso delle copie false, da segnalare come spiegato sopra;
-- la dettatura di Tassello Ufficio, che manda l'audio al servizio del browser (Google in Chrome, Microsoft in Edge), come spiegato nel README;
+- la dettatura di Tassello Ufficio, che manda l'audio al servizio del browser (Google in Chrome, Microsoft in Edge), come spiegato nella [guida completa](docs/guida.md#privacy);
 - il comportamento di browser diversi da Chrome ed Edge recenti.
 
 ## In English
