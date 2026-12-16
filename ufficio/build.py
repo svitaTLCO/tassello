@@ -71,7 +71,13 @@ def check(out):
         sys.exit('Build fermata:\n- ' + '\n- '.join(errors))
 
 
-out = '\n'.join((SRC / n).read_text(encoding='utf-8').rstrip('\n') for n in ORDER) + '\n'
+def source(name):
+    """Un sorgente. Dal motore PDF, scritto fitto per la velocità, si tolgono le righe di solo commento: pesano un decimo."""
+    text = (SRC / name).read_text(encoding='utf-8').rstrip('\n')
+    return re.sub(r'^[ \t]*//.*\n', '', text, flags=re.M) if name.startswith('14') else text
+
+
+out = '\n'.join(source(n) for n in ORDER) + '\n'
 check(out)
 
 # Copia di prova: stessa costruzione, versione segnata come prova, nessun file in docs/ e nessuna impronta registrata.

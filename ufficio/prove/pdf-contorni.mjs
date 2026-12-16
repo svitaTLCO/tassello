@@ -26,6 +26,7 @@ test('CFF: sottoprogrammi e hintmask', () => { const f = pdfFontFile(makeCff(cff
 test('CFF: codifica standard', () => eq(pdfFontFile(makeCff({ ...cffA, enc: null })).builtin.get(65), 1));
 test('CFF: codifica a intervalli con aggiunte', () => eq([...pdfFontFile(makeCff({ ...cffA, rawEnc: [129, 1, 70, 2, 1, 99, 0, 34] })).builtin], [[70, 1], [71, 2], [72, 3], [99, 1]]));
 test('CFF: matrice propria', () => eq(pdfFontFile(makeCff({ ...cffA, matrix: [.0005, 0, 0, .0005, 0, 0] })).matrix, [.0005, 0, 0, .0005, 0, 0]));
+test('CFF: numeri di troppo prima di uno spostamento', () => { const f = pdfFontFile(makeCff({ glyphs: [{ id: 0, cs: 'endchar' }, { id: 34, cs: '36 100 0 rmoveto 50 hlineto 50 vlineto 36 100 200 rmoveto 50 hlineto 50 vlineto 9 10 hmoveto 9 20 vmoveto endchar' }] })); eq(f.glyph(1).filter(c => c[0] === 'M'), [['M', 100, 0], ['M', 250, 250], ['M', 310, 300], ['M', 310, 320]]); });
 test('CFF: accento con endchar', () => { const f = pdfFontFile(makeCff({ glyphs: [{ id: 0, cs: 'endchar' }, { id: 34, cs: quad }, { id: 124, cs: quad }, { id: 200, cs: '300 400 65 193 endchar' }] })); eq(lim(f.glyph(3)), [100, 0, 500, 500]); });
 test('CFF CID con FDSelect', () => {
   const f = pdfFontFile(makeCff({ glyphs: [{ id: 0, cs: 'endchar' }, { id: 500, cs: quad }, { id: 900, cs: quad }], fds: [{}, { matrix: [.002, 0, 0, .002, 0, 0] }], sel: [0, 0, 1] }));

@@ -103,7 +103,7 @@ function pdfRow53(a,s,n,o,up){const e=s+n;let i=s+o;if(!o){a[i]+=up<0?-(a[s+1]*2
 function pdfRow97(a,s,n,o,k){const e=s+n;let i=s+o;if(!o){a[i]+=2*k*a[s+1];i+=2}for(;i<e-1;i+=2)a[i]+=k*(a[i-1]+a[i+1]);if(i===e-1)a[i]+=2*k*a[i-1]}
 // Legge i riquadri del formato JP2, se ci sono, e poi il flusso di codice.
 // Restituisce {w,h,n,prec,data,color,icc,alpha,pre}: un byte per campione; prec sono i bit veri (al massimo 8). fit(w,h) dice quanti livelli di dettaglio saltare.
-async function pdfJpx(b,{warn=()=>{},pause=null,limit=PDF_LIMITS.image,fit=()=>0}={}){const u16=p=>b[p]<<8|b[p+1],u32=p=>u16(p)*65536+u16(p+2);let at=0,pal=null,map=null,cdef=null,color=0,icc=null;
+async function pdfJpx(b,{warn=()=>{},pause=null,limit=PDF_LIMITS.image,fit=()=>0,raw=false}={}){const u16=p=>b[p]<<8|b[p+1],u32=p=>u16(p)*65536+u16(p+2);let at=0,pal=null,map=null,cdef=null,color=0,icc=null;
  const box=(p,end,deep)=>{while(p+8<=end){let n=u32(p),s=p+8;const t=pdfLatin(b,p+4,p+8);if(n===1){n=u32(p+8)*4294967296+u32(p+12);s=p+16}if(!n||p+n>end)n=end-p;const e=p+n;
    if(t==='jp2h'&&!deep)box(s,e,1);else if(t==='jp2c'){at=s;return}
    else if(t==='colr'&&!color&&!icc){if(b[s]===1)color=u32(s+3);else if(b[s]===2)icc=b.subarray(s+3,e)}
@@ -113,7 +113,7 @@ async function pdfJpx(b,{warn=()=>{},pause=null,limit=PDF_LIMITS.image,fit=()=>0
    if(n<8)return;p=e}};
  if(b[0]===255&&b[1]===0x4F)at=0;else{box(0,b.length,0);if(!(b[at]===255&&b[at+1]===0x4F))at=pdfFind(b,'\xff\x4f\xff\x51',0);if(at<0)return null}
  const img=await pdfJpxCode(b,at+2,{warn,pause,limit,fit});if(!img)return null;let {w,h,comps}=img;
- if(pal&&map){const m=pal.d.length;comps=map.map(([c,kind,k])=>{const s=comps[c];if(!s)return null;if(!kind||k>=m)return s;const last=pal.t.length/m-1|0,o=new Int32Array(s.a.length);for(let i=0;i<o.length;i++)o[i]=pal.t[pdfClamp(s.a[i],0,last)*m+k];return {...s,a:o,prec:pal.d[k]}}).filter(Boolean)}
+ if(pal&&map&&!raw){const m=pal.d.length;if(pal.t.some((v,i)=>v>>pal.d[i%m]))pal.d.fill(8);comps=map.map(([c,kind,k])=>{const s=comps[c];if(!s)return null;if(!kind||k>=m)return s;const last=pal.t.length/m-1|0,o=new Int32Array(s.a.length);for(let i=0;i<o.length;i++)o[i]=pal.t[pdfClamp(s.a[i],0,last)*m+k];return {...s,a:o,prec:pal.d[k]}}).filter(Boolean)}
  let alpha=null,pre=false;if(cdef){const order=[],al=[];for(const [c,type,as] of cdef)if(comps[c]){if(type===0)order[as&&as<99?as-1:c]=comps[c];else if(type===1||type===2){al.push([comps[c],type])}}const l=order.filter(Boolean);if(al.length){alpha=al[0][0];pre=al[0][1]===2}if(l.length)comps=l}
  if(!comps.length)return null;const n=comps.length,prec=Math.min(8,Math.max(...comps.map(c=>c.prec))),data=new Uint8ClampedArray(w*h*n);
  const put=(c,o,k,n,prec)=>{const {a,cw,ch,dx,dy}=c,div=c.prec>prec?(2**c.prec-1)/(2**prec-1):c.prec<prec?(2**c.prec-1)/(2**prec-1):1;if(cw===w&&ch===h){if(div===1)for(let i=0,j=k;i<a.length;i++,j+=n)o[j]=a[i];else for(let i=0,j=k;i<a.length;i++,j+=n)o[j]=a[i]/div}else for(let y=0,j=k;y<h;y++){const r=Math.min(ch-1,y/dy|0)*cw;for(let x=0;x<w;x++,j+=n)o[j]=a[r+Math.min(cw-1,x/dx|0)]/div}};

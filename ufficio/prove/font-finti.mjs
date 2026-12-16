@@ -50,14 +50,14 @@ const num = n => n >= -107 && n <= 107 ? [n + 139] : n >= 108 && n <= 1131 ? [24
 export const cs = (text, type1 = false) => text.trim().split(/\s+/).flatMap(w => w[0] === '#' ? [parseInt(w.slice(1), 16)] : /^-?\d+$/.test(w) ? num(+w) || (type1 ? [255, ...u32(+w)] : [28, ...u16(+w & 65535)]) : OPS[w]);
 
 // glyphs: [{id: SID o CID, cs: 'charstring'}], il primo è .notdef. enc: {codice: gid}. fds: [{subrs, matrix}] con sel per glifo (caratteri CID).
-export function makeCff({ glyphs, strings = [], enc = null, subrs = [], gsubrs = [], matrix = null, fds = null, sel = [], widths = null, rawEnc = null }) {
+export function makeCff({ glyphs, strings = [], enc = null, subrs = [], gsubrs = [], matrix = null, fds = null, sel = [], widths = null, rawEnc = null, std = 0 }) {
   const index = l => { if (!l.length) return [0, 0]; let o = 1; const off = [o]; for (const x of l) off.push(o += x.length); return [...u16(l.length), 4, ...off.flatMap(u32), ...l.flat()]; };
   const int = n => [29, ...u32(n)], real = x => { const h = [...String(x)].map(c => c === '.' ? 10 : c === '-' ? 14 : +c); h.push(15); if (h.length % 2) h.push(15); const b = [30]; for (let i = 0; i < h.length; i += 2) b.push(h[i] * 16 + h[i + 1]); return b; };
   const mat = m => m ? [...m.flatMap(real), 12, 7] : [], priv = s => { const d = [...(widths ? [...int(widths[0]), 20, ...int(widths[1]), 21] : [])], at = d.length + 6; return [...d, ...int(at), 19, ...index(s.map(x => cs(x)))]; };
   const CS = index(glyphs.map(g => cs(g.cs))), charset = [0, ...glyphs.slice(1).flatMap(g => u16(g.id))];
   const E = rawEnc || (enc ? (() => { const by = []; for (const [c, g] of Object.entries(enc)) by[g] = +c; const l = Array.from({ length: by.length - 1 }, (_, i) => by[i + 1] ?? 0); return [0, l.length, ...l]; })() : []);
   const build = o => {
-    const top = [...(fds ? [...int(391), ...int(391), ...int(0), 12, 30] : []), ...mat(matrix), ...int(o.charset), 15, ...(enc || rawEnc ? [...int(o.enc), 16] : []), ...int(o.cs), 17,
+    const top = [...(fds ? [...int(391), ...int(391), ...int(0), 12, 30] : []), ...mat(matrix), ...int(std || o.charset), 15, ...(std ? [...int(std), 16] : enc || rawEnc ? [...int(o.enc), 16] : []), ...int(o.cs), 17,
       ...(fds ? [...int(o.fda), 12, 36, ...int(o.fds), 12, 37] : [...int(o.privLen), ...int(o.priv), 18])];
     const out = [1, 0, 4, 4, ...index([str('Finto')]), ...index([top]), ...index(strings.map(str)), ...index(gsubrs.map(x => cs(x)))], n = {};
     const put = (k, b) => { n[k] = out.length; out.push(...b); };
@@ -71,10 +71,10 @@ export function makeCff({ glyphs, strings = [], enc = null, subrs = [], gsubrs =
 
 const crypt = (b, r, skip) => { const o = []; for (const x of [...Array(skip).fill(0), ...b]) { const c = x ^ r >> 8; o.push(c); r = (c + r) * 52845 + 22719 & 65535; } return o; };
 // glyphs: {nome: 'charstring'}. hex: parte cifrata in esadecimale. pfb: con i segmenti dei file .pfb.
-export function makeType1({ glyphs, subrs = [], enc = 'StandardEncoding def', lenIV = 4, hex = false, pfb = false, matrix = '0.001 0 0 0.001 0 0', rd = 'RD' }) {
+export function makeType1({ glyphs, subrs = [], enc = 'StandardEncoding def', lenIV = 4, hex = false, pfb = false, matrix = '0.001 0 0 0.001 0 0', rd = 'RD', twice = false }) {
   const head = str(`%!PS-AdobeFont-1.0: Finto\n/FontMatrix [${matrix}] readonly def\n/Encoding ${enc}\ncurrentfile eexec\n`), e = x => lenIV < 0 ? cs(x, true) : crypt(cs(x, true), 4330, lenIV);
   let p = [...str(`dup /Private 8 dict dup begin\n${lenIV === 4 ? '' : `/lenIV ${lenIV} def\n`}/Subrs ${subrs.length} array\n`)];
-  subrs.forEach((s, i) => { const b = e(s); p.push(...str(`dup ${i} ${b.length} ${rd} `), ...b, ...str(' NP\n')); });
+  for (let k = 0; k < (twice ? 2 : 1); k++) subrs.forEach((s, i) => { if (twice) s = k ? 'return' : s; const b = e(s); p.push(...str(`dup ${i} ${b.length} ${rd} `), ...b, ...str(' NP\n')); });
   p.push(...str(`ND\n2 index /CharStrings ${Object.keys(glyphs).length} dict dup begin\n`));
   for (const [n, s] of Object.entries(glyphs)) { const b = e(s); p.push(...str(`/${n} ${b.length} ${rd} `), ...b, ...str(' ND\n')); }
   p.push(...str('end\nend\nmark currentfile closefile\n')); p = crypt(p, 55665, 4); const body = hex ? str(Buffer.from(p).toString('hex').replace(/(.{64})/g, '$1\n')) : p, tail = str('\n' + '0'.repeat(64) + '\ncleartomark\n');
