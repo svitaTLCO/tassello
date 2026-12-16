@@ -132,7 +132,7 @@ class PdfDoc{
   for(let i=pdfFind(b,'trailer');i>=0;i=pdfFind(b,'trailer',i+7)){try{const d=new PdfLexer(b,i+7).next();if(d instanceof PdfDict&&d.has('Root')){keep(d);root=d}}catch(e){}}
   const packs=[];for(const [num,pos] of found){if(this.xref.get(num)?.pos!==pos)continue;const v=this.parseAt(pos)?.value,d=v instanceof PdfStream?v.dict:v;if(!(d instanceof PdfDict))continue;const t=d.get('Type');
    if(pdfIsName(t,'XRef')&&!root)keep(d);else if(pdfIsName(t,'ObjStm')&&v instanceof PdfStream)packs.push([num,pos]);else if(pdfIsName(t,'Catalog'))cat=new PdfRef(num,0)}
-  if(this.setup&&!this.crypt)await this.setup();
+  if(!this.crypt)await this.setup();
   for(const [num,pos] of packs)for(const [id] of await this.pack(num)){const e=this.xref.get(id);if(!e||e.pos!==undefined&&e.pos<pos||e.from<pos)this.xref.set(id,{pack:num,index:0,from:pos})}
   const r=this.trailer.get('Root');if(!((await this.get(r)) instanceof PdfDict&&(await this.get(r)).has('Pages'))){if(!cat)for(const n of this.xref.keys()){const v=await this.object(n);if(v instanceof PdfDict&&pdfIsName(v.get('Type'),'Catalog'))cat=new PdfRef(n,0)}if(cat)this.trailer.map.set('Root',cat)}}
 
@@ -158,10 +158,62 @@ class PdfDoc{
    const v={},seen=new Set();for(let p=d;p instanceof PdfDict&&!seen.has(p);p=await this.key(p,'Parent')){seen.add(p);for(const k of ['Resources','MediaBox','CropBox','Rotate'])if(!(k in v)&&p.has(k))v[k]=p.get(k)}out.push(await this.pageOf(new PdfRef(n,0),d,v))}return out}
 }
 // Apre un PDF. Errori con code: non-pdf, password, cifratura-non-disponibile, senza-pagine.
-async function pdfOpen(bytes,{password='',limits={}}={}){const doc=new PdfDoc(bytes,limits);
+async function pdfOpen(bytes,{password='',limits={}}={}){const doc=new PdfDoc(bytes,limits);doc.password=password;
  try{await doc.readXref()}catch(e){await doc.repair()}
  if(!doc.xref.size)throw pdfError('non-pdf','Il file non è un PDF');
+ if(!doc.crypt)await doc.setup();
  try{doc.pages=await doc.readPages()}catch(e){if(e.code)throw e}
  if(!doc.pages.length&&!doc.repaired){await doc.repair();doc.pages=await doc.readPages()}
  if(!doc.pages.length)doc.pages=await doc.loosePages();
  if(!doc.pages.length)throw pdfError('senza-pagine','Il PDF non contiene pagine');return doc}
+
+// Password (filtro Standard, revisioni da 2 a 6). AES e SHA sono quelli del browser; RC4 e MD5, che il browser non ha, sono qui.
+function pdfMd5(b){const n=b.length,m=new Uint8Array((n+8>>6)+1<<6);m.set(b);m[n]=128;const v=new DataView(m.buffer);v.setUint32(m.length-8,n<<3,true);v.setUint32(m.length-4,n/536870912,true);
+ const S=[7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21],h=[0x67452301,0xefcdab89|0,0x98badcfe|0,0x10325476];
+ for(let p=0;p<m.length;p+=64){let [a,q,c,d]=h;for(let i=0;i<64;i++){const r=i>>4,f=r===0?q&c|~q&d:r===1?d&q|~d&c:r===2?q^c^d:c^(q|~d),g=r===0?i:r===1?5*i+1&15:r===2?3*i+5&15:7*i&15,x=a+f+PDF_MD5_K[i]+v.getInt32(p+g*4,true)|0,s=S[r*4+(i&3)];a=d;d=c;c=q;q=q+(x<<s|x>>>32-s)|0}
+  h[0]=h[0]+a|0;h[1]=h[1]+q|0;h[2]=h[2]+c|0;h[3]=h[3]+d|0}
+ const o=new DataView(new ArrayBuffer(16));h.forEach((x,i)=>o.setInt32(i*4,x,true));return new Uint8Array(o.buffer)}
+const PDF_MD5_K=Int32Array.from({length:64},(_,i)=>Math.floor(Math.abs(Math.sin(i+1))*4294967296));
+function pdfRc4(key,b){const s=Uint8Array.from({length:256},(_,i)=>i),o=new Uint8Array(b.length);for(let i=0,j=0;i<256;i++){j=j+s[i]+key[i%key.length]&255;const t=s[i];s[i]=s[j];s[j]=t}
+ for(let n=0,i=0,j=0;n<b.length;n++){i=i+1&255;const t=s[i];j=j+t&255;s[i]=s[j];s[j]=t;o[n]=b[n]^s[s[i]+t&255]}return o}
+const PDF_PAD=Uint8Array.from('28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A'.match(/../g),x=>parseInt(x,16));
+const pdfSame=(a,b,n)=>{for(let i=0;i<n;i++)if(a[i]!==b[i])return false;return true};
+const pdfCat=(...l)=>{const o=new Uint8Array(l.reduce((n,a)=>n+a.length,0));let p=0;for(const a of l){o.set(a,p);p+=a.length}return o};
+// AES-CBC senza riempimento: il browser lo vuole sempre, quindi in cifratura si toglie l'ultimo blocco e in decifratura se ne aggiunge uno valido.
+async function pdfAes(raw,iv,b,enc){const c=globalThis.crypto.subtle,key=await c.importKey('raw',raw,'AES-CBC',false,['encrypt','decrypt']),run=(f,v,d)=>c[f]({name:'AES-CBC',iv:v},key,d).then(x=>new Uint8Array(x));
+ if(enc)return (await run('encrypt',iv,b)).subarray(0,b.length);const n=b.length&~15;if(!n)return new Uint8Array(0);b=b.subarray(0,n);return run('decrypt',iv,pdfCat(b,await run('encrypt',b.slice(n-16),new Uint8Array(0))))}
+class PdfCrypt{
+ constructor(doc,key,how){this.doc=doc;this.key=key;Object.assign(this,how)}
+ async data(b,num,gen,method){if(method==='None'||!b.length)return b;let k=this.key;
+  if(method!=='AESV3')k=pdfMd5(pdfCat(k,[num&255,num>>8&255,num>>16&255,gen&255,gen>>8&255],method==='AESV2'?[115,65,108,84]:[])).slice(0,Math.min(16,k.length+5));
+  if(method==='V2')return pdfRc4(k,b);if(b.length<32)return new Uint8Array(0);
+  const o=await pdfAes(k,b.slice(0,16),b.subarray(16)),p=o[o.length-1];return p>0&&p<17?o.subarray(0,o.length-p):o}
+ async object(v,num,gen){if(num===this.skip)return v;if(v instanceof PdfStr)return new PdfStr(await this.data(v.bytes,num,gen,this.strF));
+  if(Array.isArray(v))return Promise.all(v.map(x=>this.object(x,num,gen)));
+  if(v instanceof PdfDict){const m=new Map();for(const [k,x] of v.map)m.set(k,await this.object(x,num,gen));return new PdfDict(m)}
+  if(v instanceof PdfStream)return new PdfStream(await this.object(v.dict,num,gen),v.bytes,num,gen);return v}
+ async stream(s){const d=s.dict,f=pdfList(d.get('Filter'))[0];let m=this.stmF;if(pdfIsName(d.get('Type'),'XRef')||!this.meta&&pdfIsName(d.get('Type'),'Metadata'))return s.bytes;
+  if(pdfIsName(f,'Crypt')){const p=pdfList(d.get('DecodeParms'))[0],n=p instanceof PdfDict?p.get('Name')?.name:null;m=this.methods[n||'Identity']||'None'}return this.data(s.bytes,s.num,s.gen,m)}
+}
+// Trova la chiave del file con la password data (come utente o come proprietario) e prepara la decifratura.
+PdfDoc.prototype.setup=async function(){const ref=this.trailer.get('Encrypt'),e=await this.get(ref);if(!(e instanceof PdfDict))return;
+ const val={};for(const k of ['Filter','V','R','P','Length','O','U','OE','UE','EncryptMetadata','CF','StmF','StrF'])val[k]=await this.get(e.get(k));
+ const no=why=>pdfError('cifratura-non-disponibile',why),{V,R,P}=val,[O,U,OE,UE]=['O','U','OE','UE'].map(k=>val[k]?.bytes||new Uint8Array(0)),meta=val.EncryptMetadata!==false;
+ if(!pdfIsName(val.Filter,'Standard')||![1,2,4,5].includes(V)||!(R>=2&&R<=6))throw no('Questo PDF usa una protezione che Tassello non sa aprire');
+ const methods={Identity:'None'};let stmF=V<4?'V2':'None',strF=stmF;
+ if(V>=4){if(val.CF instanceof PdfDict)for(const k of val.CF.map.keys()){const f=await this.key(val.CF,k);methods[k]=(await this.key(f,'CFM'))?.name||'None'}stmF=methods[val.StmF?.name||'Identity']||'None';strF=methods[val.StrF?.name||'Identity']||'None'}
+ if((V===5||[stmF,strF].some(m=>m.startsWith('AES')))&&!globalThis.crypto?.subtle)throw no('Qui il browser non mette a disposizione la cifratura che serve per questo PDF');
+ const id=(await this.list(this.trailer.get('ID')))[0]?.bytes||new Uint8Array(0),n=V===1?5:V===4?16:Math.min(16,Math.max(5,(val.Length||40)>>3)),le=Uint8Array.from([P,P>>8,P>>16,P>>24]);
+ const pad=p=>pdfCat(p,PDF_PAD).slice(0,32),many=k=>{if(R>2)for(let i=0;i<50;i++)k=pdfMd5(k.subarray(0,n));return k.slice(0,n)};
+ const user=p=>{const k=many(pdfMd5(pdfCat(pad(p),O.subarray(0,32),le,id,R>=4&&!meta?[255,255,255,255]:[])));
+  let u;if(R===2)u=pdfRc4(k,PDF_PAD);else{u=pdfMd5(pdfCat(PDF_PAD,id));for(let i=0;i<20;i++)u=pdfRc4(k.map(x=>x^i),u)}return U.length>=16&&pdfSame(u,U,R===2?32:16)?k:null};
+ const owner=p=>{const k=many(pdfMd5(pad(p)));let o=O.subarray(0,32);if(R===2)o=pdfRc4(k,o);else for(let i=19;i>=0;i--)o=pdfRc4(k.map(x=>x^i),o);return user(o)};
+ const sha=async(b,m=256)=>new Uint8Array(await globalThis.crypto.subtle.digest('SHA-'+m,b));
+ const hash=async(p,salt,u)=>{let k=await sha(pdfCat(p,salt,u));if(R===5)return k;for(let i=1;;i++){const one=pdfCat(p,k,u),all=new Uint8Array(one.length*64);for(let j=0;j<64;j++)all.set(one,j*one.length);const x=await pdfAes(k.slice(0,16),k.slice(16,32),all,true);let s=0;for(let j=0;j<16;j++)s+=x[j];k=await sha(x,[256,384,512][s%3]);if(i>=64&&x[x.length-1]<=i-32)return k.slice(0,32)}};
+ const fresh=async(p,s,u,box)=>pdfSame(await hash(p,s.subarray(32,40),u),s,32)?pdfAes(await hash(p,s.subarray(40,48),u),new Uint8Array(16),box.subarray(0,32)):null;
+ // Le revisioni vecchie usano un byte per lettera, le nuove UTF-8.
+ const pw=this.password||'',forms=R>=5?[new TextEncoder().encode(pw.normalize('NFKC')).slice(0,127)]:[Uint8Array.from(pw,c=>c.charCodeAt(0)),new TextEncoder().encode(pw)],none=new Uint8Array(0);let key=null,full=false;
+ for(const p of forms){key=R>=5?await fresh(p,U,none,UE):user(p);if(key)break}
+ for(const p of forms){const k=R>=5?await fresh(p,O,U.slice(0,48),OE):owner(p);if(k){key=k;full=true;break}}
+ if(!key)throw pdfError('password',pw?'La password non è giusta':'Il PDF chiede una password');
+ this.encrypted=true;this.canEdit=full||!!(P&8);this.crypt=new PdfCrypt(this,key,{stmF,strF,methods,meta,skip:ref instanceof PdfRef?ref.num:-1});this.cache.clear();this.packs.clear()};
