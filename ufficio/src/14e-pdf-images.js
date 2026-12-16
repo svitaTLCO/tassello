@@ -19,7 +19,7 @@ function pdfJpegHuff(b,p){const fast=new Uint16Array(512),max=new Int32Array(18)
 // Restituisce {w,h,n,data} con i campioni intercalati, un byte ciascuno, già passati da YCbCr a RGB o da YCCK a CMYK; null se non è un JPEG leggibile.
 // transform è ColorTransform del PDF, height l'altezza da usare se il JPEG non la dice, pause cede il controllo.
 async function pdfJpeg(b,{transform,height=0,warn=()=>{},pause=null,limit=PDF_LIMITS.image}={}){let p=0;const L=b.length,q=[],dc=[],ac=[],comps=[];while(p<L&&!(b[p]===255&&b[p+1]===0xD8))p++;p+=2;
- let W=0,H=0,prec=8,prog=false,adobe=-1,ri=0,hm=1,vm=1,cut=false,seen=false,acc=0,nb=0,end=false,dry=0,eob=0;const blk=new Int32Array(64);
+ let W=0,H=0,prec=8,prog=false,adobe=-1,jfif=false,ri=0,hm=1,vm=1,cut=false,seen=false,acc=0,nb=0,end=false,dry=0,eob=0;const blk=new Int32Array(64);
  const fill=()=>{while(nb<=24){let c=0;if(end)dry++;else if(p>=L){end=true;dry++}else{c=b[p];if(c===255){const d=b[p+1];if(d===0)p+=2;else if(d===255){p++;continue}else{end=true;dry++;c=0}}else p++}acc=acc<<8|c;nb+=8}};
  const code=t=>{if(nb<16)fill();const e=t.fast[acc>>>(nb-9)&511];if(e){nb-=e>>8;return e&255}for(let l=10;l<=16;l++){const c=acc>>>(nb-l)&(1<<l)-1;if(c<=t.max[l]){nb-=l;return t.sym[c+t.off[l]]}}nb-=16;cut=true;return 0};
  const bits=s=>{if(nb<s)fill();nb-=s;return acc>>>nb&(1<<s)-1},ext=s=>{if(!s)return 0;const v=bits(s);return v<1<<(s-1)?v-(1<<s)+1:v};
@@ -29,6 +29,7 @@ async function pdfJpeg(b,{transform,height=0,warn=()=>{},pause=null,limit=PDF_LI
   if(m===0xDB)for(let i=s;i<e;){const t=b[i++],w=t>>4;if(i+(w?128:64)>e)break;const o=q[t&3]=new Int32Array(64);for(let k=0;k<64;k++){o[k]=w?b[i]<<8|b[i+1]:b[i];i+=w?2:1}}
   else if(m===0xC4)for(let i=s;i+17<=e;){const t=b[i++],h=pdfJpegHuff(b,i);(t>>4?ac:dc)[t&3]=h;i+=16+h.n}
   else if(m===0xDD)ri=b[s]<<8|b[s+1];
+  else if(m===0xE0&&b[s]===74&&b[s+1]===70&&b[s+2]===73&&b[s+3]===70)jfif=true;
   else if(m===0xEE&&b[s]===65&&b[s+1]===100&&b[s+2]===111&&b[s+3]===98&&b[s+4]===101)adobe=b[s+11];
   else if(m===0xC0||m===0xC1||m===0xC2){if(comps.length)break;prog=m===0xC2;prec=b[s];H=b[s+1]<<8|b[s+2];W=b[s+3]<<8|b[s+4];const n=b[s+5];if(!H){for(let i=e;i+5<L;i++)if(b[i]===255&&b[i+1]===0xDC){H=b[i+4]<<8|b[i+5];break}H=H||height}if(!W||!H||!n||n>4||prec!==8&&prec!==12)return null;
    for(let i=0;i<n;i++){const k=s+6+i*3,h=b[k+1]>>4,v=b[k+1]&15;if(!h||!v||h>4||v>4)return null;comps.push({id:b[k],h,v,t:b[k+2]&3,q:null,pred:0})}if(!setup())return null}
@@ -57,7 +58,7 @@ async function pdfJpeg(b,{transform,height=0,warn=()=>{},pause=null,limit=PDF_LI
    if(fy===1){o[0]=px[a];o[1]=px[a]*3+px[a+1]+2>>2;for(let i=1;i<w-1;i++){const v=px[a+i]*3;o[2*i]=v+px[a+i-1]+1>>2;o[2*i+1]=v+px[a+i+1]+2>>2}const i=w-1;o[2*i]=px[a+i]*3+px[a+i-1]+1>>2;o[2*i+1]=px[a+i];return o}
    for(let i=0;i<w;i++)sum[i]=px[a+i]*3+px[z+i];o[0]=sum[0]*4+8>>4;o[1]=sum[0]*3+sum[1]+7>>4;for(let i=1;i<w-1;i++){const v=sum[i]*3;o[2*i]=v+sum[i-1]+8>>4;o[2*i+1]=v+sum[i+1]+7>>4}const i=w-1;o[2*i]=sum[i]*3+sum[i-1]+8>>4;o[2*i+1]=sum[i]*4+7>>4;return o};
   return y=>{const a=Math.min(c.H-1,y*c.v/vm|0)*row;for(let i=0;i<W;i++)o[i]=px[a+(i*c.h/hm|0)];return o}});
- const ycc=n===3?adobe>=0?adobe!==0:transform!=null?transform!==0:!(comps[0].id===82&&comps[1].id===71&&comps[2].id===66):n===4&&(adobe>=0?adobe===2:transform===1);
+ const ycc=n===3?adobe>=0?adobe!==0:transform!=null?transform!==0:jfif||!(comps[0].id===82&&comps[1].id===71&&comps[2].id===66):n===4&&(adobe>=0?adobe===2:transform===1);
  for(let y=0,o=0;y<H;y++){if(pause&&!(y&15))await pause();const [a,c,d,k]=lines.map(f=>f(y));
   if(n===1){data.set(a.subarray(0,W),o);o+=W}
   else if(ycc){const inv=n===4;for(let x=0;x<W;x++){const Y=a[x],cb=c[x]-128,cr=d[x]-128,r=Y+1.402*cr,g=Y-.344136286*cb-.714136286*cr,l=Y+1.772*cb;if(inv){data[o]=255-r;data[o+1]=255-g;data[o+2]=255-l;data[o+3]=k[x];o+=4}else{data[o]=r;data[o+1]=g;data[o+2]=l;o+=3}}}

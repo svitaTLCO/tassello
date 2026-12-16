@@ -122,10 +122,11 @@ async function pdfRaster(doc,b,{w,h,bpc,cs,dec,row,mask,ink,pause,cut,flat,want}
  return {w:W,h:H,rgba,full:!part}}
 // Prepara un JPEG per il browser: toglie i byte prima dell'inizio e l'orientamento EXIF, aggiunge la fine se manca e, con transform 0,
 // il segno Adobe che dice «già in RGB». Restituisce anche componenti e misure; null se non è un JPEG.
-function pdfJpegFix(b,transform){let p=0;while(p+3<b.length&&!(b[p]===255&&b[p+1]===0xD8&&b[p+2]===255))p++;if(p+3>=b.length)return null;const parts=[b.subarray(p,p+2)];p+=2;let n=0,w=0,h=0,adobe=-1,keep=[];
+function pdfJpegFix(b,transform){let p=0;while(p+3<b.length&&!(b[p]===255&&b[p+1]===0xD8&&b[p+2]===255))p++;if(p+3>=b.length)return null;const parts=[b.subarray(p,p+2)];p+=2;let n=0,w=0,h=0,adobe=-1,ids='',jfif=false,keep=[];
  while(p+3<b.length&&b[p]===255){const m=b[p+1];if(m===255){p++;continue}if(m===0xDA)break;if(m>=0xD0&&m<=0xD9||m===1){p+=2;continue}const len=b[p+2]<<8|b[p+3],s=b.subarray(p,p+2+len),tag=pdfLatin(s,4,9);
-  if(m>=0xC0&&m<=0xCF&&m!==0xC4&&m!==0xC8&&m!==0xCC){h=s[5]<<8|s[6];w=s[7]<<8|s[8];n=s[9]}if(m===0xEE&&tag==='Adobe')adobe=s[15];if(!(m===0xE1&&tag==='Exif\0'))keep.push(s);p+=2+len}
- if(!n)return null;if(transform===0&&n===3&&adobe<0){parts.push(Uint8Array.of(255,0xEE,0,14,65,100,111,98,101,0,100,0,0,0,0,0));keep=keep.filter(s=>s[1]!==0xE0)}
+  if(m>=0xC0&&m<=0xCF&&m!==0xC4&&m!==0xC8&&m!==0xCC){h=s[5]<<8|s[6];w=s[7]<<8|s[8];n=s[9];ids=String.fromCharCode(s[10],s[13],s[16])}if(m===0xE0&&tag.startsWith('JFIF'))jfif=true;if(m===0xEE&&tag==='Adobe')adobe=s[15];if(!(m===0xE1&&tag==='Exif\0'))keep.push(s);p+=2+len}
+ if(!n)return null;// Componenti chiamate R, G e B senza altre indicazioni: i browser non sono d'accordo, quindi lo si scrive.
+ if(n===3&&adobe<0&&(transform===0||transform==null&&ids==='RGB'&&!jfif)){parts.push(Uint8Array.of(255,0xEE,0,14,65,100,111,98,101,0,100,0,0,0,0,0));keep=keep.filter(s=>s[1]!==0xE0)}
  const rest=b.subarray(p),cut=pdfFindLast(rest,'\xff\xd9')<0;return {n,w,h,adobe,cut,bytes:pdfCat(...parts,...keep,rest,cut?Uint8Array.of(255,0xD9):new Uint8Array(0))}}
 
 // Interprete. Lo stato grafico è un oggetto nostro; al canvas si lasciano solo i ritagli, con save e restore.
@@ -134,6 +135,8 @@ const PDF_STOP={stop:true};
 const pdfCanvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 // Cede il passo al browser. setTimeout aspetterebbe almeno 4 ms ogni volta; un messaggio no.
 const pdfYield=()=>globalThis.scheduler?.yield?scheduler.yield():typeof MessageChannel==='function'?new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();r()};c.port2.postMessage(0)}):new Promise(r=>setTimeout(r,0));
+// Toglie le fermate di colore che stanno già sulla retta fra la prima e l'ultima del tratto, entro mezzo livello.
+const pdfStops=l=>{const out=[l[0]];for(let i=0;i<l.length-1;){let lo=null,hi=null,j=i+1;const [t0,c0]=l[i];for(let k=i+1;k<l.length;k++){const dt=l[k][0]-t0;if(!(dt>0))break;let fit=true;const s=c0.map((v,q)=>(l[k][1][q]-v)/dt);if(lo)for(let q=0;q<3;q++)if(s[q]<lo[q]||s[q]>hi[q])fit=false;if(fit)j=k;const a=s.map(v=>v-.5/dt),b=s.map(v=>v+.5/dt);lo=lo?lo.map((v,q)=>Math.max(v,a[q])):a;hi=hi?hi.map((v,q)=>Math.min(v,b[q])):b;if(lo.some((v,q)=>v>hi[q]))break}out.push(l[j]);i=j}return out};
 class PdfPainter{
  constructor(doc,ctx,o){Object.assign(this,o);this.doc=doc;this.c=ctx;this.ox=0;this.oy=0;this.stack=[];this.floor=0;this.extra=0;this.active=new Set();this.texts=[];this.count=0;this.unit=0;this.inText=false;this.knock=this.piece=null;this.union=null;this.turn=performance.now();this.res=null;this.mono=false;this.off=0;this.marks=[];this.compat=0;this.soft=null;this.base=null;this.clearPath()}
  start(m,box){this.base=m;const ink=()=>({cs:PDF_GRAY,css:'rgb(0,0,0)',pattern:null,none:false});this.view=m;this.s={m,box,fill:ink(),stroke:ink(),ca:1,CA:1,bm:'source-over',smask:null,lw:1,cap:0,join:0,miter:10,dash:[],phase:0,font:null,size:0,tc:0,tw:0,tz:1,tl:0,ts:0,tr:0};this.tm=this.lm=[1,0,0,1,0,0]}
@@ -235,7 +238,10 @@ class PdfPainter{
   if(back&&bg.length>=cs.n){this.brush([1,0,0,1,0,0],alpha);this.c.fillStyle=this.ink(cs.rgb(bg)).css;this.c.fillRect(b.x,b.y,b.w,b.h)}
   this.save();try{if(bb){const q=this.makePath();q.rect(bb[0],bb[1],bb[2]-bb[0],bb[3]-bb[1]);this.clipTo(q,'nonzero',m,pdfBounds(m,bb))}
    if(type===2||type===3){const k=await nums('Coords'),dom=await nums('Domain'),ext=await doc.list(d.get('Extend'));if(k.length<(type===2?4:6)||!k.every(Number.isFinite))return skip();this.brush(m,alpha);const c=this.c,g=type===2?c.createLinearGradient(k[0],k[1],k[2],k[3]):c.createRadialGradient(k[0],k[1],Math.max(0,k[2]),k[3],k[4],Math.max(0,k[5])),[a,z]=dom.length===2?dom:[0,1];
-    if(ext[0]!==true)g.addColorStop(0,'rgba(0,0,0,0)');const ts=Array.from({length:257},(_,i)=>i/256);for(const b of fn.breaks||[]){const t=(b-a)/(z-a);if(t>1e-6&&t<1-1e-6)ts.push(t-1e-7,t)}ts.sort((x,y)=>x-y);for(const t of ts)g.addColorStop(t,this.ink(cs.rgb(fn([a+(z-a)*t]))).css);if(ext[1]!==true)g.addColorStop(1,'rgba(0,0,0,0)');
+    if(ext[0]!==true)g.addColorStop(0,'rgba(0,0,0,0)');
+    // I colori si calcolano una volta per sfumatura. Delle 257 prove restano solo quelle che una riga dritta fra le vicine non dà già.
+    const memo=doc.shades??=new WeakMap(),raw=d.get('ColorSpace');let e=memo.get(o);if(!e||e.cs!==cs&&raw instanceof PdfName){const ts=Array.from({length:257},(_,i)=>i/256);for(const b of fn.breaks||[]){const t=(b-a)/(z-a);if(t>1e-6&&t<1-1e-6)ts.push(t-1e-7,t)}ts.sort((x,y)=>x-y);memo.set(o,e={cs,all:ts.map(t=>[t,[...cs.rgb(fn([a+(z-a)*t]))]])});e.few=pdfStops(e.all)}
+    for(const [t,v] of this.s.xf?e.all:e.few)g.addColorStop(t,this.ink(v).css);if(ext[1]!==true)g.addColorStop(1,'rgba(0,0,0,0)');
     const r=pdfBounds(inv,[b.x,b.y,b.x+b.w,b.y+b.h]);c.fillStyle=g;c.fillRect(r[0],r[1],r[2]-r[0],r[3]-r[1]);return}
    // Gli altri tipi si calcolano punto per punto su un foglio grande quanto l'area visibile, o meno se è enorme.
    const f=Math.max(1,Math.sqrt(b.w*b.h/4e6)),w=Math.ceil(b.w/f),h=Math.ceil(b.h/f),px=new Uint8ClampedArray(w*h*4),put=(i,c)=>{px[i]=c[0];px[i+1]=c[1];px[i+2]=c[2];px[i+3]=255};
@@ -344,9 +350,10 @@ class PdfPainter{
   return {text:s+'ET',ca:free?ca:1,res:new PdfDict(new Map([['Font',new PdfDict(new Map([['F',fd]]))]]))}}
  // Un gruppo isolato costa un foglio: serve solo se dentro qualcosa si fonde con ciò che c'è sotto.
  // safe sono le fusioni che danno lo stesso risultato sul bianco e sul vuoto. Si guarda anche nei form richiamati.
- async blends(res,safe=/^(Normal|Compatible)$/,seen=new Set()){const doc=this.doc,d=await doc.key(res,'ExtGState'),x=await doc.key(res,'XObject');if(seen.has(res)||seen.size>200)return false;seen.add(res);
-  if(d instanceof PdfDict)for(const k of d.map.keys()){const b=await doc.key(await doc.key(d,k),'BM');if(b&&!safe.test(b.name))return true}
-  if(x instanceof PdfDict)for(const k of x.map.keys()){const o=await doc.key(x,k);if(pdfIsName(await doc.key(o,'Subtype'),'Form')&&await this.blends(await doc.key(o,'Resources'),safe,seen))return true}return false}
+ async blends(res,safe=/^(Normal|Compatible)$/,seen=new Set()){if(!(res instanceof PdfDict)||seen.has(res)||seen.size>200)return false;seen.add(res);const doc=this.doc,memo=doc.mixed??=new WeakMap();let e=memo.get(res);
+  if(!e){e={modes:new Set(),kids:[]};const d=await doc.key(res,'ExtGState'),x=await doc.key(res,'XObject');if(d instanceof PdfDict)for(const k of d.map.keys()){const b=await doc.key(await doc.key(d,k),'BM');if(b)e.modes.add(b.name)}
+   if(x instanceof PdfDict)for(const k of x.map.keys()){const o=await doc.key(x,k);if(pdfIsName(await doc.key(o,'Subtype'),'Form'))e.kids.push(await doc.key(o,'Resources'))}memo.set(res,e)}
+  for(const m of e.modes)if(!safe.test(m))return true;for(const k of e.kids)if(await this.blends(k,safe,seen))return true;return false}
  async extState(name){const doc=this.doc,d=await this.resource('ExtGState',name);if(!(d instanceof PdfDict))return;this.flush();const s=this.s,num=async(k,to)=>{const v=await doc.key(d,k);if(typeof v==='number')s[to]=v};
   await num('LW','lw');await num('LC','cap');await num('LJ','join');await num('ML','miter');await num('ca','ca');await num('CA','CA');s.ca=pdfClamp(s.ca,0,1);s.CA=pdfClamp(s.CA,0,1);if(d.has('D'))PDF_OPS.d[1](this,await doc.list(d.get('D')));
   const f=await doc.list(d.get('Font'));if(f[0] instanceof PdfDict){s.font=await this.fontOf(f[0]);s.size=Number(f[1])||0}if(await doc.key(d,'OP')===true||await doc.key(d,'op')===true)this.warn('sovrastampa');if(d.has('TK'))s.tk=await doc.get(d.get('TK'));if(d.has('TR2')||d.has('TR')){const v=await doc.get(d.get('TR2')??d.get('TR')),l=Array.isArray(v)?await doc.list(v):[v,v,v];s.xf=null;if(!l.some(x=>x instanceof PdfName||x==null)&&l.length>2){const f=[];for(const x of l.slice(0,3)){const g=await pdfFunction(doc,x);f.push(Uint8ClampedArray.from({length:256},(_,i)=>g([i/255])[0]*255))}s.xf=f}for(const k of ['fill','stroke'])if(s[k].raw)s[k]={...s[k],...this.ink(s[k].raw)}}

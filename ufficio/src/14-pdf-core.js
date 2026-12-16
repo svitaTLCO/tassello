@@ -74,7 +74,7 @@ const pdfError=(code,message)=>Object.assign(Error(message),{code});
 function pdfFind(b,word,from=0,to=b.length){const c=word.charCodeAt(0),n=word.length;for(let i=b.indexOf(c,from);i>=0&&i+n<=to;i=b.indexOf(c,i+1)){let k=1;while(k<n&&b[i+k]===word.charCodeAt(k))k++;if(k===n)return i}return -1}
 function pdfFindLast(b,word){const c=word.charCodeAt(0),n=word.length;for(let i=b.lastIndexOf(c,b.length-n);i>=0;i=i?b.lastIndexOf(c,i-1):-1){let k=1;while(k<n&&b[i+k]===word.charCodeAt(k))k++;if(k===n)return i}return -1}
 class PdfDoc{
- constructor(bytes,limits){this.bytes=bytes;this.limits={...PDF_LIMITS,...limits};this.warnings=[];this.said=new Set();this.page=null;this.xref=new Map();this.cache=new Map();this.packs=new Map();this.trailer=new PdfDict();this.crypt=null;this.encrypted=false;this.canEdit=true;this.repaired=false;this.pages=[];this.used=0;this.read=0;this.near={__proto__:null};this.ears=new Set();this.tally=new Map();this.busy=new Set();
+ constructor(bytes,limits){this.bytes=bytes;this.limits={...PDF_LIMITS,...limits};this.warnings=[];this.said=new Set();this.page=null;this.xref=new Map();this.cache=new Map();this.ready=new Map();this.packs=new Map();this.trailer=new PdfDict();this.crypt=null;this.encrypted=false;this.canEdit=true;this.repaired=false;this.pages=[];this.used=0;this.read=0;this.near={__proto__:null};this.ears=new Set();this.tally=new Map();this.busy=new Set();
   // Le posizioni contano dall'intestazione, che può non essere all'inizio del file.
   const h=pdfFind(bytes,'%PDF-',0,Math.min(bytes.length,4096));this.headed=h>=0;this.data=h>0?bytes.subarray(h):bytes}
  // Ogni pagina ha al massimo 200 avvisi; l'ultimo dice che ce ne sono altri.
@@ -123,7 +123,7 @@ class PdfDoc{
  seek(word,s){const b=this.data,m=this.near[word];if(m&&s>=m.from&&(m.to<0||s<=m.to))return m.to;let to=pdfFind(b,word,s,m&&s<m.from?Math.min(b.length,m.from+word.length):b.length);if(to<0&&m&&s<m.from)to=m.to;this.near[word]={from:s,to};return to}
 
  // Un oggetto dal suo numero. Le promesse restano in memoria: chi chiede due volte lo stesso oggetto ha lo stesso valore.
- object(num){let p=this.cache.get(num);if(!p){p=this.loadObject(num);this.cache.set(num,p)}return p}
+ object(num){let p=this.cache.get(num);if(!p){p=this.loadObject(num);this.cache.set(num,p);const all=this.ready;p.then(v=>all.set(num,v),()=>{})}return p}
  async loadObject(num){const e=this.xref.get(num);if(!e)return null;
   if(e.pack!==undefined)return (await this.pack(e.pack)).get(num)??null;
   const o=this.parseAt(e.pos);if(o&&o.num===num)return this.crypt?this.crypt.object(o.value,num,o.gen):o.value;
@@ -137,11 +137,11 @@ class PdfDoc{
   for(const [id,at] of list){if(spent>4*b.length+1e6){this.warn('oggetto-illeggibile',num);break}try{const l=new PdfLexer(b,first+at),v=l.next();spent+=l.pos-first-at;out.set(id,v instanceof PdfOp?null:v)}catch(e){this.warn('oggetto-illeggibile',id)}}return out}
 
  // Ricostruisce l'indice scorrendo il file in cerca di «numero generazione obj». Vince l'ultima definizione.
- async repair(){if(this.repaired)return;this.repaired=true;this.warn('file-riparato');const b=this.data,found=[],digit=c=>c>=48&&c<=57;this.cache.clear();this.packs.clear();this.xref=new Map();
+ async repair(){if(this.repaired)return;this.repaired=true;this.warn('file-riparato');const b=this.data,found=[],digit=c=>c>=48&&c<=57;this.cache.clear();this.ready=new Map();this.packs.clear();this.xref=new Map();
   for(let i=pdfFind(b,'obj');i>=0;i=pdfFind(b,'obj',i+3)){let p=i-1;while(p>=0&&PDF_CH[b[p]]===1)p--;let e=p;while(p>=0&&digit(b[p]))p--;if(p===e||e-p>5)continue;let q=p;while(q>=0&&PDF_CH[b[q]]===1)q--;if(q===p)continue;e=q;while(q>=0&&digit(b[q]))q--;if(q===e||e-q>10)continue;
    const num=Number(pdfLatin(b,q+1,e+1));this.xref.set(num,{pos:q+1,gen:0});found.push([num,q+1])}
   // Chi ha chiesto la riparazione mette in memoria la sua promessa subito dopo: si toglie, o aspetterebbe sé stessa.
-  await null;this.cache.clear();this.packs.clear();
+  await null;this.cache.clear();this.ready=new Map();this.packs.clear();
   // I flussi di oggetti compressi e i dizionari finali, nell'ordine del file.
   let root=null,cat=null;const keep=d=>{for(const [k,v] of d.map)if(['Root','Encrypt','ID','Info'].includes(k))this.trailer.map.set(k,v)};
   for(let i=pdfFind(b,'trailer');i>=0;i=pdfFind(b,'trailer',i+7)){try{const d=new PdfLexer(b,i+7).next();if(d instanceof PdfDict&&d.has('Root')){keep(d);root=d}}catch(e){}}
@@ -151,10 +151,12 @@ class PdfDoc{
   for(const [num,pos] of packs)for(const [id] of await this.pack(num)){const e=this.xref.get(id);if(!e||e.pos!==undefined&&e.pos<pos||e.from<pos)this.xref.set(id,{pack:num,index:0,from:pos})}
   const r=this.trailer.get('Root');if(!((await this.get(r)) instanceof PdfDict&&(await this.get(r)).has('Pages'))){if(!cat)for(const n of this.xref.keys()){const v=await this.object(n);if(v instanceof PdfDict&&pdfIsName(v.get('Type'),'Catalog'))cat=new PdfRef(n,0)}if(cat)this.trailer.map.set('Root',cat)}}
 
- async get(x){for(let i=0;x instanceof PdfRef;i++){if(i>20)return null;x=await this.object(x.num)}return x??null}
+ // Ciò che è già stato letto torna subito, senza promesse: una pagina chiede le stesse voci decine di migliaia di volte.
+ get(x){for(let i=0;x instanceof PdfRef;i++){if(i>20)return null;if(!this.ready.has(x.num))return this.wait(x,i);x=this.ready.get(x.num)}return x??null}
+ async wait(x,i){for(;x instanceof PdfRef;i++){if(i>20)return null;x=await this.object(x.num)}return x??null}
  // Il valore della prima chiave presente tra quelle date (nome intero, poi abbreviazione).
- async key(d,...names){if(d instanceof PdfStream)d=d.dict;if(!(d instanceof PdfDict))return null;for(const n of names)if(d.has(n))return this.get(d.get(n));return null}
- async list(x){x=await this.get(x);return Array.isArray(x)?Promise.all(x.map(v=>this.get(v))):[]}
+ key(d,...names){if(d instanceof PdfStream)d=d.dict;if(!(d instanceof PdfDict))return null;for(const n of names)if(d.has(n))return this.get(d.get(n));return null}
+ list(x){x=this.get(x);if(x instanceof Promise)return x.then(v=>this.list(v));if(!Array.isArray(x))return [];const l=x.map(v=>this.get(v));return l.some(v=>v instanceof Promise)?Promise.all(l):l}
  // Decifra e applica i filtri; deep risolve i filtri scritti come riferimenti.
  async decode(s,deep=true){let d=s.dict;if(deep){d=new PdfDict(new Map(d.map));for(const k of ['Filter','F','DecodeParms','DP'])if(d.has(k)){let v=await this.get(d.get(k));if(Array.isArray(v))v=await this.list(v);const open=async p=>{if(!(p instanceof PdfDict))return p;const m=new Map();for(const [n,x] of p.map)m.set(n,n==='JBIG2Globals'?x:await this.get(x));return new PdfDict(m)};d.map.set(k,Array.isArray(v)?await Promise.all(v.map(open)):await open(v))}}
   const bytes=this.crypt&&s.num>=0?await this.crypt.stream(s):s.bytes;const r=await pdfDecode(new PdfStream(d,bytes),(c,x)=>this.warn(c,x),{limits:{...this.limits,stream:Math.max(0,Math.min(this.limits.stream,this.limits.total-this.used))}});this.used+=r.bytes.length;return r}
@@ -238,4 +240,4 @@ PdfDoc.prototype.setup=async function(){const ref=this.trailer.get('Encrypt'),e=
  for(const p of forms){key=R>=5?await fresh(p,U,none,UE):user(p);if(key)break}
  for(const p of forms){const k=R>=5?await fresh(p,O,U.slice(0,48),OE):owner(p);if(k){key=k;full=true;break}}
  if(!key)throw pdfError('password',pw?'La password non è giusta':'Il PDF chiede una password');
- this.encrypted=true;this.canEdit=full||!!(P&8);this.crypt=new PdfCrypt(this,key,{stmF,strF,methods,meta,skip:ref instanceof PdfRef?ref.num:-1});this.cache.clear();this.packs.clear()};
+ this.encrypted=true;this.canEdit=full||!!(P&8);this.crypt=new PdfCrypt(this,key,{stmF,strF,methods,meta,skip:ref instanceof PdfRef?ref.num:-1});this.cache.clear();this.ready=new Map();this.packs.clear()};

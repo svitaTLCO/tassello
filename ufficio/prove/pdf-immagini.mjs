@@ -119,6 +119,10 @@ test('JPEG: ritocchi ai byte', () => {
   eq(f(plain), { n: 3, w: 2, h: 2, adobe: -1, cut: false, bytes: plain }); eq(f([1, 2, ...plain]).bytes, plain); eq(f(plain.slice(0, -2)), { n: 3, w: 2, h: 2, adobe: -1, cut: true, bytes: plain });
   eq(f([0xFF, 0xD8, ...exif, ...SOF(3), ...SOS, ...EOI]).bytes, plain); eq(f([0xFF, 0xD8, ...adobe(2), ...SOF(4), ...SOS, ...EOI]).adobe, 2); eq(f(plain, 0).bytes, [0xFF, 0xD8, ...adobe(0), ...plain.slice(2)]); eq(pdfJpegFix(bytes('niente')), null);
 });
+test('JPEG: componenti chiamate R, G e B, senza altre indicazioni', () => {
+  const sof = seg(0xC0, [8, 0, 2, 0, 2, 3, 82, 0x11, 0, 71, 0x11, 0, 66, 0x11, 0]), jfif = seg(0xE0, [74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]), f = (b, o) => [...pdfJpegFix(Uint8Array.from(b), o).bytes], b = [0xFF, 0xD8, ...sof, ...SOS, ...EOI], j = [0xFF, 0xD8, ...jfif, ...sof, ...SOS, ...EOI];
+  eq(f(b), [0xFF, 0xD8, ...adobe(0), ...b.slice(2)]); eq(f(b, 1), b); eq(f(j), j);
+});
 const jpeg = async (d, n, o = {}) => { const px = o.px || [200, 100, 50]; globalThis.Blob ||= class {}; globalThis.createImageBitmap = async () => { if (o.fail) throw Error('rifiutato'); return { width: 2, height: 2, at: () => [...px, 1], close() {} }; }; return place(`${D22}/Filter/DCTDecode${d}`, [0xFF, 0xD8, ...(o.pre || []), ...SOF(n), ...SOS, ...EOI], o); };
 test('JPEG a colori', async () => { const c = await jpeg('/ColorSpace/DeviceRGB', 3); eq(c.q[0], [200, 100, 50]); eq(c.warnings, []); });
 test('JPEG con SMask', async () => eq((await jpeg('/ColorSpace/DeviceRGB/SMask 11 0 R', 3, { extra: { 11: { d: `${D22}/ColorSpace/DeviceGray`, s: Uint8Array.from([255, 0, 255, 255]) } } })).q.slice(0, 2), [[200, 100, 50], W]));

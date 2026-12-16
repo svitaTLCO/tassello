@@ -21,6 +21,12 @@ test('funzione di trasferimento', async () => { const r = await draw('0 g /T gs 
 test('spazi predefiniti: DefaultRGB sostituisce DeviceRGB', async () => eq((await draw('1 0 0 rg 0 0 100 100 re f', '/ColorSpace<</DefaultRGB[/DeviceN[/a/b/c]/DeviceRGB<</FunctionType 4/Domain[0 1 0 1 0 1]/Range[0 1 0 1 0 1]/x 1>>]>>')).p(5, 5), K));
 test('sfumatura con salto netto', async () => { const r = await draw('/S sh', '/Shading<</S<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 100 0]/Function<</FunctionType 3/Domain[0 1]/Bounds[.503]/Encode[0 1 0 1]/Functions[<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[1 0 0]/N 1>><</FunctionType 2/Domain[0 1]/C0[0 0 1]/C1[0 0 1]/N 1>>]>>>>>>'); eq(r.p(49, 5), R); eq(r.p(50, 5), B); });
 
+test('sfumature: i colori si calcolano una volta e le fermate inutili spariscono', async () => {
+  const { pdfStops } = load(['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js', '14e-pdf-images.js', '14f-pdf-color.js']);
+  const line = Array.from({ length: 257 }, (_, i) => [i / 256, [i / 256 * 255, 0, 255 - i / 256 * 255]]); eq(pdfStops(line).map(s => s[0]), [0, 1]);
+  const bent = Array.from({ length: 257 }, (_, i) => [i / 256, [(i / 256) ** 2 * 255, i < 100 ? 0 : 255, Math.sin(i / 20) * 120 + 125]]), few = pdfStops(bent); ok(few.length < 80 && few.length > 5, few.length); for (const [t, c] of bent) { const k = Math.max(1, few.findIndex(s => s[0] >= t)), [a, p] = few[k - 1], [b, q] = few[k]; c.forEach((v, i) => ok(Math.abs(p[i] + (q[i] - p[i]) * (t - a) / (b - a) - v) <= .51, `${t}`)); }
+  eq(pdfStops([[0, [1, 2, 3]]]), [[0, [1, 2, 3]]]);
+});
 test('UserUnit ingrandisce la pagina', async () => { const r = await draw('1 0 0 rg 0 0 10 10 re f', '', {}, box100 + '/UserUnit 2'); eq([r.c.width, r.c.height], [200, 200]); eq(r.p(19, 19), R); eq(r.p(21, 21), W); });
 const layers = (dict, cfg) => ({ 1: `<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[20 0 R 21 0 R]/D<<${cfg}>>>>>>`, 20: '<</Type/OCG/Name(a)>>', 21: '<</Type/OCG/Name(b)/Usage<</View<</ViewState/OFF>>>>>>', 22: `<</Type/OCMD${dict}>>` }), seen = async (ve, cfg = '/OFF[21 0 R]') => (await draw('/OC /P BDC 1 0 0 rg 0 0 100 100 re f EMC', '/Properties<</P 22 0 R>>', layers(ve, cfg))).p(5, 5)[1] === 0;
 test('livelli: espressioni VE', async () => { eq([await seen('/VE[/And 20 0 R 21 0 R]'), await seen('/VE[/Or 20 0 R 21 0 R]'), await seen('/VE[/And 20 0 R[/Not 21 0 R]]'), await seen('/VE[/Not[/Or 20 0 R 21 0 R]]')], [false, true, true, false]); });
