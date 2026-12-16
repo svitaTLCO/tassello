@@ -121,17 +121,32 @@ function pdfJpegFix(b,transform){let p=0;while(p+3<b.length&&!(b[p]===255&&b[p+1
 const PDF_STOP={stop:true};
 const pdfCanvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 class PdfPainter{
- constructor(doc,ctx,o){Object.assign(this,o);this.doc=doc;this.c=ctx;this.ox=0;this.oy=0;this.stack=[];this.floor=0;this.extra=0;this.active=new Set();this.texts=[];this.count=0;this.turn=performance.now();this.res=null;this.mono=false;this.off=0;this.marks=[];this.compat=0;this.clearPath()}
- start(m,box){const ink=()=>({cs:PDF_GRAY,css:'rgb(0,0,0)',pattern:null,none:false});this.view=m;this.s={m,box,fill:ink(),stroke:ink(),ca:1,CA:1,bm:'source-over',smask:null,lw:1,cap:0,join:0,miter:10,dash:[],phase:0,font:null,size:0,tc:0,tw:0,tz:1,tl:0,ts:0,tr:0};this.tm=this.lm=[1,0,0,1,0,0]}
+ constructor(doc,ctx,o){Object.assign(this,o);this.doc=doc;this.c=ctx;this.ox=0;this.oy=0;this.stack=[];this.floor=0;this.extra=0;this.active=new Set();this.texts=[];this.count=0;this.turn=performance.now();this.res=null;this.mono=false;this.off=0;this.marks=[];this.compat=0;this.soft=null;this.base=null;this.clearPath()}
+ start(m,box){this.base=m;const ink=()=>({cs:PDF_GRAY,css:'rgb(0,0,0)',pattern:null,none:false});this.view=m;this.s={m,box,fill:ink(),stroke:ink(),ca:1,CA:1,bm:'source-over',smask:null,lw:1,cap:0,join:0,miter:10,dash:[],phase:0,font:null,size:0,tc:0,tw:0,tz:1,tl:0,ts:0,tr:0};this.tm=this.lm=[1,0,0,1,0,0]}
  warn(code,detail){this.doc.warn(code,detail)}
- save(){if(this.stack.length-this.floor>=1000){this.extra++;return}this.stack.push(this.s);this.s={...this.s};this.c.save()}
- restore(){if(this.extra){this.extra--;return}if(this.stack.length<=this.floor)return;this.s=this.stack.pop();this.c.restore()}
+ save(){this.flush();if(this.stack.length-this.floor>=1000){this.extra++;return}this.stack.push(this.s);this.s={...this.s};this.c.save()}
+ restore(){this.flush();if(this.extra){this.extra--;return}if(this.stack.length<=this.floor)return;this.s=this.stack.pop();this.c.restore()}
  at(m){this.c.setTransform(m[0],m[1],m[2],m[3],m[4]-this.ox,m[5]-this.oy)}
- ink(alpha){this.c.globalAlpha=alpha;this.c.globalCompositeOperation=this.s.bm}
+ // Prepara il canvas a disegnare: matrice, opacità e fusione. Con una maschera attiva si disegna su un foglio a parte, che flush riporta sulla pagina.
+ brush(m,alpha){if(this.s.smask&&!this.soft)this.openSoft();this.at(m);this.c.globalAlpha=alpha;this.c.globalCompositeOperation=this.soft?'source-over':this.s.bm}
+ clipTo(p,rule,m,b){this.flush();this.at(m);this.c.clip(p,rule);this.s.box=pdfMeet(this.s.box,b)}
+ whole(b){b=pdfMeet(b,this.s.box);const x=Math.floor(b[0]),y=Math.floor(b[1]),w=Math.ceil(b[2])-x,h=Math.ceil(b[3])-y;return w>0&&h>0&&Number.isFinite(w*h)?{x,y,w,h}:null}
+ sheet(b){const keep=[this.c,this.ox,this.oy,this.soft],cv=this.makeCanvas(b.w,b.h);this.c=cv.getContext('2d');this.ox=b.x;this.oy=b.y;this.soft=null;return {cv,b,back:()=>{[this.c,this.ox,this.oy,this.soft]=keep}}}
+ // Riporta un foglio sulla pagina, dopo averlo passato dalla maschera.
+ lay(f,alpha,bm,mask){if(mask){const c=f.cv.getContext('2d');c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='destination-in';c.drawImage(mask.cv,mask.x-f.b.x,mask.y-f.b.y)}this.at([1,0,0,1,0,0]);this.c.globalAlpha=alpha;this.c.globalCompositeOperation=bm;this.c.drawImage(f.cv,f.b.x,f.b.y)}
+ openSoft(){const b=this.whole(this.s.box);if(!b)return;const f=this.sheet(b);this.soft={...f,mask:this.s.smask,bm:this.s.bm}}
+ flush(){const f=this.soft;if(!f)return;f.back();this.lay(f,1,f.bm,f.mask)}
+ // Disegna fn su un foglio suo e lo posa tutto insieme: serve ai gruppi trasparenti e ai motivi.
+ async group(box,fn,alpha,bm,mask){this.flush();const b=this.whole(box);if(!b)return;const f=this.sheet(b),keep=[this.floor,this.extra];this.floor=this.stack.length;this.extra=0;let err=null;try{await fn()}catch(e){err=e}
+  this.extra=0;while(this.stack.length>this.floor)this.restore();this.flush();[this.floor,this.extra]=keep;f.back();this.lay(f,alpha,bm,mask);if(err)throw err}
+ // Come group, ma solo se opacità, fusione o maschera lo richiedono.
+ async layered(box,alpha,fn){this.flush();const s=this.s,{ca,CA,bm,smask}=s;if(alpha===1&&bm==='source-over'&&!smask)return fn();Object.assign(s,{ca:1,CA:1,bm:'source-over',smask:null});try{await this.group(box,fn,alpha,bm,smask)}finally{Object.assign(s,{ca,CA,bm,smask})}}
+ // Un disegnatore su un altro canvas, con uno stato nuovo: maschere e caselle dei motivi.
+ async child(c,x,y,m,box,fn){const p=new PdfPainter(this.doc,c,{signal:this.signal,makePath:this.makePath,makeCanvas:this.makeCanvas,yieldMs:this.yieldMs,back:this.back});p.start(m,box);Object.assign(p,{ox:x,oy:y,active:this.active,count:this.count,res:this.res,pictures:this.pictures});c.save();try{await fn(p)}finally{p.extra=p.floor=0;p.flush();while(p.stack.length)p.restore();c.restore();this.count=p.count}}
  // Esegue fn con uno stato suo: alla fine pila, tracciato e testo tornano com'erano, anche se i q non sono stati chiusi.
- async inside(key,fn){if(this.active.has(key)||this.active.size>=this.doc.limits.forms){this.warn('annidamento');return}this.active.add(key);this.save();const deep=this.extra,keep=[this.floor,this.extra,this.path,this.hair,this.pb,this.clipRule,this.cx,this.cy,this.tm,this.lm,this.res,this.mono,this.marks,this.off,this.tclip];
+ async inside(key,fn){if(this.active.has(key)||this.active.size>=this.doc.limits.forms){this.warn('annidamento');return}this.active.add(key);this.save();const deep=this.extra,keep=[this.floor,this.extra,this.path,this.hair,this.pb,this.clipRule,this.cx,this.cy,this.tm,this.lm,this.res,this.mono,this.marks,this.off,this.tclip,this.base];
   this.floor=this.stack.length;this.extra=0;this.marks=[];this.tclip=null;this.clearPath();
-  try{return await fn()}finally{this.extra=0;while(this.stack.length>this.floor)this.restore();[this.floor,this.extra,this.path,this.hair,this.pb,this.clipRule,this.cx,this.cy,this.tm,this.lm,this.res,this.mono,this.marks,this.off,this.tclip]=keep;this.active.delete(key);this.restore()}}
+  try{return await fn()}finally{this.extra=0;while(this.stack.length>this.floor)this.restore();[this.floor,this.extra,this.path,this.hair,this.pb,this.clipRule,this.cx,this.cy,this.tm,this.lm,this.res,this.mono,this.marks,this.off,this.tclip,this.base]=keep;this.active.delete(key);this.restore()}}
  async pause(){if(this.signal?.aborted)throw pdfError('interrotto','Disegno interrotto');if(performance.now()-this.turn<this.yieldMs)return;await new Promise(r=>setTimeout(r,0));this.turn=performance.now();if(this.signal?.aborted)throw pdfError('interrotto','Disegno interrotto')}
  // Legge ed esegue un contenuto. Un errore costa un comando, non la pagina; troppi errori di fila fermano la lettura.
  async run(bytes,res){const lx=new PdfLexer(bytes);let args=[],bad=0;this.res=res;this.lx=lx;
@@ -152,21 +167,57 @@ class PdfPainter{
  rect(x,y,w,h){this.path=this.path||this.makePath();this.path.rect(x,y,w,h);this.reach(x,y);this.reach(x+w,y+h);this.cx=this.sx=x;this.cy=this.sy=y;if(!w!==!h){this.hair=this.hair||this.makePath();this.hair.moveTo(x,y);this.hair.lineTo(x+w,y+h)}}
  close(){if(this.path){this.path.closePath();this.cx=this.sx;this.cy=this.sy}}
  async paint(rule,stroke){const s=this.s,p=this.path;if(p&&!this.off){const box=pdfBounds(s.m,this.pb);
-   if(rule){await this.fillPath(p,rule,s.m,box);if(this.hair)this.hairline(this.hair)}
+   if(rule){await this.fillPath(p,rule,s.m,box);if(this.hair&&!s.fill.pattern)this.hairline(this.hair)}
    if(stroke)await this.strokePath(p,s.m,s.lw,box)}
-  if(p&&this.clipRule){this.at(s.m);this.c.clip(p,this.clipRule);s.box=pdfMeet(s.box,pdfBounds(s.m,this.pb))}else if(this.clipRule){this.at(s.m);this.c.clip(this.makePath());s.box=[0,0,0,0]}
+  if(this.clipRule)this.clipTo(p||this.makePath(),this.clipRule,s.m,p?pdfBounds(s.m,this.pb):[0,0,0,0])
   this.clearPath()}
- fillPath(p,rule,m){const f=this.s.fill;if(f.none)return;this.at(m);this.ink(this.s.ca);this.c.fillStyle=f.css;this.c.fill(p,rule)}
- hairline(p){const s=this.s;if(s.fill.none)return;this.at(s.m);this.ink(s.ca);this.pen(1/pdfScaleOf(s.m),true);this.c.strokeStyle=s.fill.css;this.c.stroke(p)}
+ fillPath(p,rule,m,box){const s=this.s,f=s.fill;if(f.none)return;if(f.pattern)return this.layered(box,s.ca,async()=>{this.save();this.clipTo(p,rule,m,box);await this.paintPattern(f.pattern,box);this.restore()});
+  this.brush(m,s.ca);this.c.fillStyle=f.css;this.c.fill(p,rule)}
+ // Tratti, lettere di sistema e maschere riempiti con un motivo: prima la forma, poi il motivo solo dove c'è la forma.
+ shaped(which,box,alpha,fn){const s=this.s,f=s[which];box=[box[0]-2,box[1]-2,box[2]+2,box[3]+2];return this.layered(box,alpha,()=>this.group(box,async()=>{s[which]={...f,pattern:null};try{fn()}finally{s[which]=f}await this.group(box,()=>this.paintPattern(f.pattern,box),1,'source-in')},1,'source-over'))}
+ hairline(p){const s=this.s;if(s.fill.none)return;this.brush(s.m,s.ca);this.pen(1/pdfScaleOf(s.m),true);this.c.strokeStyle=s.fill.css;this.c.stroke(p)}
  // La penna: mai più sottile di un punto dello schermo. k riporta lo spessore alle misure della matrice in uso.
  pen(w,plain){const c=this.c,s=this.s;c.lineWidth=w;c.lineCap=plain?'butt':['butt','round','square'][s.cap]||'butt';c.lineJoin=plain?'miter':['miter','round','bevel'][s.join]||'miter';c.miterLimit=Math.max(1,s.miter);c.setLineDash(plain?[]:s.dash);c.lineDashOffset=s.phase}
- strokePath(p,m,lw){const s=this.s,f=s.stroke;if(f.none)return;this.at(m);this.ink(s.CA);this.pen(Math.max(Math.abs(lw),1/pdfScaleOf(m)));this.c.strokeStyle=f.css;this.c.stroke(p)}
+ strokePath(p,m,lw,box){const s=this.s,f=s.stroke;if(f.none)return;if(f.pattern){const w=Math.abs(lw)*pdfScaleOf(m)*(s.join?1:2);return this.shaped('stroke',[box[0]-w,box[1]-w,box[2]+w,box[3]+w],s.CA,()=>this.strokePath(p,m,lw,box))}this.brush(m,s.CA);this.pen(Math.max(Math.abs(lw),1/pdfScaleOf(m)));this.c.strokeStyle=f.css;this.c.stroke(p)}
 
  // Colori: which è fill oppure stroke. Dentro un glifo Type 3 senza colori propri (d1) i comandi di colore non contano.
  async space(which,name){if(this.mono)return;const cs=await pdfColorSpace(this.doc,name,this.res);this.s[which]={cs,css:cs?pdfCss(cs.rgb(cs.initial)):'rgb(0,0,0)',pattern:null,none:!!cs?.none}}
  device(which,cs,a){if(!this.mono)this.s[which]={cs,css:pdfCss(cs.rgb(a)),pattern:null,none:false}}
  color(which,a){if(this.mono)return;let cs=this.s[which].cs;if(cs?.name==='Pattern')return this.pattern(which,cs,a);a=a.filter(Number.isFinite);cs=cs||pdfByCount(a.length);if(!cs||a.length<cs.n){this.warn('argomenti-mancanti','scn');return}this.s[which]={cs:this.s[which].cs,css:pdfCss(cs.rgb(a.slice(-cs.n))),pattern:null,none:!!cs.none}}
- pattern(){this.warn('motivo-non-disegnato')}
+ // Motivi e sfumature come colore. La loro matrice parte dalla pagina (o dal form), non da quella del momento.
+ async pattern(which,cs,a){const o=a.at(-1) instanceof PdfName?await this.resource('Pattern',a.at(-1).name):null,f={cs,css:'rgb(0,0,0)',pattern:null,none:true},doc=this.doc;this.s[which]=f;if(!o)return;const m=pdfMul(pdfMatrix(await doc.list(await doc.key(o,'Matrix')))||[1,0,0,1,0,0],this.base);
+  if(await doc.key(o,'PatternType')===2)f.pattern={shade:await doc.key(o,'Shading'),m};else if(o instanceof PdfStream){const v=a.filter(Number.isFinite),b=cs.base||pdfByCount(v.length);f.pattern={tile:o,m,css:await doc.key(o,'PaintType')===2?b&&v.length>=b.n?pdfCss(b.rgb(v)):'rgb(0,0,0)':''}}f.none=!f.pattern}
+ paintPattern(p,box){return p.tile?this.tile(p,box):this.shade(p.shade,p.m,box,true)}
+ async tile(pt,box){const doc=this.doc,o=pt.tile,bb=await doc.box(await doc.key(o,'BBox')),inv=pdfInverse(pt.m);if(!bb||!inv){this.warn('motivo-saltato');return}const xs=Math.abs(await doc.key(o,'XStep'))||bb[2]-bb[0],ys=Math.abs(await doc.key(o,'YStep'))||bb[3]-bb[1],r=await doc.key(o,'Resources'),bytes=await doc.stream(o),area=pdfBounds(inv,pdfMeet(box,this.s.box)),m=pt.m;
+  const cell=(p,m)=>p.inside(o,async()=>{const s=p.s,ink=()=>({cs:PDF_GRAY,css:pt.css||'rgb(0,0,0)',pattern:null,none:false});Object.assign(s,{m,fill:ink(),stroke:ink(),ca:1,CA:1,bm:'source-over',smask:null,lw:1,cap:0,join:0,miter:10,dash:[],phase:0,tr:0,tc:0,tw:0,tz:1,ts:0});p.base=m;p.mono=!!pt.css;const q=p.makePath();q.rect(bb[0],bb[1],bb[2]-bb[0],bb[3]-bb[1]);p.clipTo(q,'nonzero',m,pdfBounds(m,bb));const had=p.texts.length;try{await p.run(bytes,r instanceof PdfDict?r:p.res)}finally{p.texts.length=had}});
+  const i0=Math.ceil((area[0]-bb[2])/xs),i1=Math.floor((area[2]-bb[0])/xs),j0=Math.ceil((area[1]-bb[3])/ys),j1=Math.floor((area[3]-bb[1])/ys);if(!((i1-i0+1)*(j1-j0+1)>0))return;
+  // Poche caselle si disegnano una per una; tante, una volta sola su un foglio che si ripete.
+  if((i1-i0+1)*(j1-j0+1)<=9){for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++)await cell(this,pdfMul([1,0,0,1,i*xs,j*ys],m));return}
+  const W=pdfClamp(Math.round(xs*Math.hypot(m[0],m[1])),1,3000),H=pdfClamp(Math.round(ys*Math.hypot(m[2],m[3])),1,3000),key=[W,H,pt.css].join(),all=this.tiles=this.tiles||new Map();let e=all.get(o);
+  if(e?.key!==key){const cv=this.makeCanvas(W,H),t=[W/xs,0,0,H/ys,-bb[0]*W/xs,-bb[1]*H/ys],a=Math.min(4,Math.ceil((bb[2]-bb[0])/xs-.001)-1),b=Math.min(4,Math.ceil((bb[3]-bb[1])/ys-.001)-1);await this.child(cv.getContext('2d'),0,0,t,[0,0,W,H],async p=>{for(let j=-b;j<=0;j++)for(let i=-a;i<=0;i++)await cell(p,pdfMul([1,0,0,1,i*xs,j*ys],t))});e={key,cv};all.set(o,e)}
+  const kx=W/xs,ky=H/ys;this.brush(pdfMul([1/kx,0,0,1/ky,bb[0],bb[1]],m),1);this.c.fillStyle=this.c.createPattern(e.cv,'repeat');this.c.fillRect((area[0]-bb[0])*kx,(area[1]-bb[1])*ky,(area[2]-area[0])*kx,(area[3]-area[1])*ky)}
+ // Sfumature. back: la sfumatura fa da motivo, e vale anche il suo colore di sfondo.
+ async shade(o,m,box,back){const doc=this.doc,skip=()=>this.warn('sfumatura-saltata'),type=await doc.key(o,'ShadingType'),d=o instanceof PdfStream?o.dict:o,inv=pdfInverse(m),b=this.whole(box);if(!b)return;if(!(d instanceof PdfDict)||!(type>=1&&type<=7)||!inv)return skip();
+  const cs=await pdfColorSpace(doc,d.get('ColorSpace')??null,this.res),fn=d.has('Function')?await pdfFunction(doc,d.get('Function')):null,nums=async k=>(await doc.list(d.get(k))).map(Number),alpha=this.s.ca,bg=await nums('Background'),bb=await doc.box(d.get('BBox'));if(!cs||type<4&&!fn)return skip();
+  if(back&&bg.length>=cs.n){this.brush([1,0,0,1,0,0],alpha);this.c.fillStyle=pdfCss(cs.rgb(bg));this.c.fillRect(b.x,b.y,b.w,b.h)}
+  this.save();try{if(bb){const q=this.makePath();q.rect(bb[0],bb[1],bb[2]-bb[0],bb[3]-bb[1]);this.clipTo(q,'nonzero',m,pdfBounds(m,bb))}
+   if(type===2||type===3){const k=await nums('Coords'),dom=await nums('Domain'),ext=await doc.list(d.get('Extend'));if(k.length<(type===2?4:6)||!k.every(Number.isFinite))return skip();this.brush(m,alpha);const c=this.c,g=type===2?c.createLinearGradient(k[0],k[1],k[2],k[3]):c.createRadialGradient(k[0],k[1],Math.max(0,k[2]),k[3],k[4],Math.max(0,k[5])),[a,z]=dom.length===2?dom:[0,1];
+    if(ext[0]!==true)g.addColorStop(0,'rgba(0,0,0,0)');for(let i=0;i<=256;i++)g.addColorStop(i/256,pdfCss(cs.rgb(fn([a+(z-a)*i/256]))));if(ext[1]!==true)g.addColorStop(1,'rgba(0,0,0,0)');
+    const r=pdfBounds(inv,[b.x,b.y,b.x+b.w,b.y+b.h]);c.fillStyle=g;c.fillRect(r[0],r[1],r[2]-r[0],r[3]-r[1]);return}
+   // Gli altri tipi si calcolano punto per punto su un foglio grande quanto l'area visibile, o meno se è enorme.
+   const f=Math.max(1,Math.sqrt(b.w*b.h/4e6)),w=Math.ceil(b.w/f),h=Math.ceil(b.h/f),px=new Uint8ClampedArray(w*h*4),put=(i,c)=>{px[i]=c[0];px[i+1]=c[1];px[i+2]=c[2];px[i+3]=255};
+   if(type===1){let dom=await nums('Domain');if(dom.length<4)dom=[0,1,0,1];const t=pdfInverse(pdfMul(pdfMatrix(await nums('Matrix'))||[1,0,0,1,0,0],m));if(!t)return skip();for(let y=0,i=0;y<h;y++){if(!(y&15))await this.pause();for(let x=0;x<w;x++,i+=4){const q=pdfPoint(t,b.x+(x+.5)*f,b.y+(y+.5)*f);if(q[0]>=dom[0]&&q[0]<=dom[1]&&q[1]>=dom[2]&&q[1]<=dom[3])put(i,cs.rgb(fn(q)))}}}
+   else{const list=await this.mesh(o,type,cs,fn,await nums('Decode'),pdfMul(m,[1/f,0,0,1/f,-b.x/f,-b.y/f]));let n=0;for(const t of list){pdfTriangle(px,w,h,t);if(!(++n&255))await this.pause()}}
+   this.brush([f,0,0,f,b.x,b.y],alpha);this.c.drawImage(pdfSurface({w,h,rgba:px},this.makeCanvas),0,0)}finally{this.restore()}}
+ // Maglie: triangoli liberi (4), griglie (5), superfici di Coons (6) e tensoriali (7). Restituisce triangoli con i colori ai vertici.
+ async mesh(o,type,cs,fn,dec,m){const doc=this.doc,num=async k=>Number(await doc.key(o,k))||0,bp=await num('BitsPerCoordinate'),bc=await num('BitsPerComponent'),bf=await num('BitsPerFlag'),per=await num('VerticesPerRow'),data=await doc.stream(o),r=new PdfBits(data,0,data.length),n=fn?1:cs.n,out=[];if(!bp||!bc||dec.length<4+2*n){this.warn('sfumatura-saltata');return out}
+  const val=(bits,i)=>dec[2*i]+r.bits(bits)*(dec[2*i+1]-dec[2*i])/(2**bits-1),point=()=>{const x=val(bp,0),y=val(bp,1);return pdfPoint(m,x,y)},color=()=>{const v=[];for(let i=0;i<n;i++)v.push(val(bc,2+i));return fn?v:cs.rgb(v)};
+  // Con una funzione il parametro si interpola e il colore si cerca alla fine.
+  if(fn){const a=dec[4],z=dec[5];out.ramp={a,k:z===a?0:255/(z-a),c:Array.from({length:256},(_,i)=>cs.rgb(fn([a+(z-a)*i/255])))}}const add=(a,b,c)=>out.push({v:[a,b,c],ramp:out.ramp}),vertex=()=>{const p=point(),c=color();r.align();return {p,c}};
+  try{if(type===4){let a,b,c;while(out.length<1e6){const f=r.bits(bf)&3,v=vertex();if(f===0||!c){a=v;r.bits(bf);b=vertex();r.bits(bf);c=vertex()}else{if(f===1)a=b;b=c;c=v}add(a,b,c)}}
+   else if(type===5){let up=null;while(per>1&&out.length<1e6){const row=[];for(let i=0;i<per;i++)row.push(vertex());if(up)for(let i=1;i<per;i++){add(up[i-1],up[i],row[i-1]);add(up[i],row[i-1],row[i])}up=row}}
+   else{let P=null,C=null;while(out.length<1e6){const f=r.bits(bf)&3,np=[],nc=[];if(f&&P){const k=f*3;for(let i=0;i<4;i++)np.push(P[(k+i)%12]);nc.push(C[f],C[(f+1)%4])}while(np.length<(type===7?16:12))np.push(point());while(nc.length<4)nc.push(color());r.align();P=np;C=nc;pdfPatch(P,C,add)}}}
+  catch(e){}return out}
 
  // Testo.
  async setFont(name,size){const s=this.s;s.size=size;const d=await this.resource('Font',name);s.font=d instanceof PdfDict?await this.fontOf(d):null}
@@ -180,7 +231,7 @@ class PdfPainter{
    for(const g of f.decode(p)){text+=g.text;const extra=s.tc+(g.space?s.tw:0);if(!g.text&&(g.gid||!f.face)&&!f.type3)this.warn('testo-non-leggibile',f.name);
     if(!this.off){const m=pdfMul([s.size*s.tz,0,0,s.size,0,s.ts],this.tm),r=this.glyph(f,g,pdfMul(up?pdfMul([1,0,0,1,-g.vx/1000,-g.vy/1000],m):m,s.m));if(r)await r}
     if(up)go(0,g.wy*k+extra);else go((g.width*k+extra)*s.tz,0)}}
-  if(!text)return;const page=pdfMul(pdfMul(from,s.m),this.back),one=pdfMul(pdfMul(this.lineOf(from,s),s.m),this.back);this.texts.push({text,matrix:page,width:Math.abs(len)*(up?Math.hypot(one[2],one[3]):Math.hypot(one[0],one[1]))})}
+  if(!text||this.off)return;const page=pdfMul(pdfMul(from,s.m),this.back),one=pdfMul(pdfMul(this.lineOf(from,s),s.m),this.back);this.texts.push({text,matrix:page,width:Math.abs(len)*(up?Math.hypot(one[2],one[3]):Math.hypot(one[0],one[1]))})}
  lineOf(from,s){const x=s.size*s.tz||1,y=s.size||1;return [from[0]/x,from[1]/x,from[2]/y,from[3]/y,0,0]}
  glyph(f,g,m){if(f.type3)return this.s.tr===3?null:this.type3(f,g,m);const mode=this.s.tr&3,fill=mode===0||mode===2,stroke=mode===1||mode===2,clip=this.s.tr>3;if(mode===3&&!clip)return;
   if(!f.face)return this.sysGlyph(f,g,m,fill,stroke);
@@ -189,21 +240,40 @@ class PdfPainter{
   if(fill){const r=this.fillPath(e.p,'nonzero',t,box);if(r&&stroke)return r.then(()=>this.strokeGlyph(e.p,t,box));if(r)return r}if(stroke)return this.strokeGlyph(e.p,t,box)}
  strokeGlyph(p,t,box){return this.strokePath(p,t,this.s.lw*pdfScaleOf(this.s.m)/pdfScaleOf(t),box)}
  // Un font non incorporato: la lettera di sistema, stretta o allargata fino alla larghezza scritta nel PDF.
- sysGlyph(f,g,m,fill,stroke){const t=g.text;if(!t||!t.trim())return;const c=this.c,s=this.s,y=f.css;c.font=`${y.style} ${y.weight} 100px ${y.family}`;const w=c.measureText(t).width,want=g.width/10,k=w>0&&want>0?pdfClamp(want/w,.3,2):1;this.at(pdfMul([k/100,0,0,-.01,0,0],m));
-  if(fill&&!s.fill.none){this.ink(s.ca);c.fillStyle=s.fill.css;c.fillText(t,0,0)}if(stroke&&!s.stroke.none){this.ink(s.CA);this.pen(s.lw*pdfScaleOf(s.m)/pdfScaleOf(m)*100);c.strokeStyle=s.stroke.css;c.strokeText(t,0,0)}}
+ sysGlyph(f,g,m,fill,stroke){const t=g.text;if(!t||!t.trim())return;const s=this.s,y=f.css,bad=fill&&s.fill.pattern?'fill':stroke&&s.stroke.pattern?'stroke':'';if(bad)return this.shaped(bad,pdfBounds(m,[-.5,-.5,1.5,1.3]),bad==='fill'?s.ca:s.CA,()=>this.sysGlyph(f,g,m,fill,stroke));if(s.smask&&!this.soft)this.openSoft();const c=this.c;c.font=`${y.style} ${y.weight} 100px ${y.family}`;const w=c.measureText(t).width,want=g.width/10,k=w>0&&want>0?pdfClamp(want/w,.3,2):1;const at=pdfMul([k/100,0,0,-.01,0,0],m);
+  if(fill&&!s.fill.none){this.brush(at,s.ca);c.fillStyle=s.fill.css;c.fillText(t,0,0)}if(stroke&&!s.stroke.none){this.brush(at,s.CA);this.pen(s.lw*pdfScaleOf(s.m)/pdfScaleOf(m)*100);c.strokeStyle=s.stroke.css;c.strokeText(t,0,0)}}
  async type3(f,g,m){const t=f.type3,st=await this.doc.get(t.procs.get(g.name));if(!(st instanceof PdfStream)){if(g.name)this.warn('glifo-mancante',g.name);return}t.bytes=t.bytes||new Map();let b=t.bytes.get(st);if(!b){b=await this.doc.stream(st);t.bytes.set(st,b)}const res=t.resources||this.res;
   await this.inside(st,async()=>{const s=this.s;s.m=pdfMul(t.matrix,m);s.stroke=s.fill;s.lw=1;s.dash=[];s.tr=0;s.tc=s.tw=s.ts=0;s.tz=1;this.silent=(this.silent||0)+1;const had=this.texts.length;try{await this.run(b,res)}finally{this.silent--;this.texts.length=had}})}
- endText(){const t=this.tclip;if(!t)return;this.tclip=null;this.at([1,0,0,1,0,0]);this.c.clip(t.p);this.s.box=pdfMeet(this.s.box,t.b)}
+ endText(){const t=this.tclip;if(!t)return;this.tclip=null;this.clipTo(t.p,'nonzero',[1,0,0,1,0,0],t.b)}
 
  // Oggetti esterni.
- async object(name){const o=await this.resource('XObject',name);if(!(o instanceof PdfStream))return;const t=(await this.doc.key(o,'Subtype'))?.name;if(t==='Form'||!t&&o.dict.has('BBox'))return this.form(o);if(t==='Image')return this.image(o);this.warn('oggetto-sconosciuto',t)}
- async form(o){await this.inside(o,async()=>{const s=this.s,m=pdfMatrix(await this.doc.list(await this.doc.key(o,'Matrix'))),b=await this.doc.box(await this.doc.key(o,'BBox')),r=await this.doc.key(o,'Resources');if(m)s.m=pdfMul(m,s.m);
-   if(b){const p=this.makePath();p.rect(b[0],b[1],b[2]-b[0],b[3]-b[1]);this.at(s.m);this.c.clip(p,'nonzero');s.box=pdfMeet(s.box,pdfBounds(s.m,b))}
-   await this.run(await this.doc.stream(o),r instanceof PdfDict?r:this.res)})}
+ async object(name){const o=await this.resource('XObject',name);if(!(o instanceof PdfStream)||this.off||o.dict.has('OC')&&await this.unseen(await this.doc.key(o,'OC')))return;const t=(await this.doc.key(o,'Subtype'))?.name;if(t==='Form'||!t&&o.dict.has('BBox'))return this.form(o);if(t==='Image')return this.image(o);this.warn('oggetto-sconosciuto',t)}
+ async form(o){const doc=this.doc;await this.inside(o,async()=>{const s=this.s,m=pdfMatrix(await doc.list(await doc.key(o,'Matrix'))),b=await doc.box(await doc.key(o,'BBox')),r=await doc.key(o,'Resources'),g=await doc.key(o,'Group'),res=r instanceof PdfDict?r:this.res;if(m)s.m=pdfMul(m,s.m);this.base=s.m;
+   if(b){const p=this.makePath();p.rect(b[0],b[1],b[2]-b[0],b[3]-b[1]);this.clipTo(p,'nonzero',s.m,pdfBounds(s.m,b))}
+   const go=async()=>this.run(await doc.stream(o),res);if(!pdfIsName(await doc.key(g,'S'),'Transparency'))return go();
+   if(s.ca===1&&s.bm==='source-over'&&!s.smask&&await doc.key(g,'I')===true&&await this.blends(res))return this.group(s.box,go,1,'source-over');return this.layered(s.box,s.ca,go)})}
+ // Un gruppo isolato costa un foglio: serve solo se dentro qualcosa si fonde con ciò che c'è sotto.
+ async blends(res){const d=await this.doc.key(res,'ExtGState');if(d instanceof PdfDict)for(const k of d.map.keys()){const b=await this.doc.key(await this.doc.key(d,k),'BM');if(b&&!/^(Normal|Compatible)$/.test(b.name))return true}return false}
+ async extState(name){const doc=this.doc,d=await this.resource('ExtGState',name);if(!(d instanceof PdfDict))return;this.flush();const s=this.s,num=async(k,to)=>{const v=await doc.key(d,k);if(typeof v==='number')s[to]=v};
+  await num('LW','lw');await num('LC','cap');await num('LJ','join');await num('ML','miter');await num('ca','ca');await num('CA','CA');s.ca=pdfClamp(s.ca,0,1);s.CA=pdfClamp(s.CA,0,1);if(d.has('D'))PDF_OPS.d[1](this,await doc.list(d.get('D')));
+  const f=await doc.list(d.get('Font'));if(f[0] instanceof PdfDict){s.font=await this.fontOf(f[0]);s.size=Number(f[1])||0}if(await doc.key(d,'OP')===true||await doc.key(d,'op')===true)this.warn('sovrastampa');
+  if(d.has('BM')){const v=await doc.get(d.get('BM')),n=(Array.isArray(v)?await doc.list(v):[v]).map(x=>PDF_BLEND[x?.name]).find(Boolean);if(!n)this.warn('fusione-sconosciuta');s.bm=n||'source-over'}
+  if(d.has('SMask')){const v=await doc.get(d.get('SMask'));s.smask=v instanceof PdfDict?await this.softMask(v):null}}
+ // Una maschera diventa un foglio con la sola opacità, preso dalla luminosità o dall'alfa di un form.
+ async softMask(d){const doc=this.doc,g=await doc.key(d,'G'),b=this.whole(this.s.box);if(!(g instanceof PdfStream)||!b)return null;const lum=!pdfIsName(await doc.key(d,'S'),'Alpha'),cv=this.makeCanvas(b.w,b.h),c=cv.getContext('2d',{willReadFrequently:true}),tr=d.has('TR')?await pdfFunction(doc,d.get('TR')):null;
+  if(lum){const bc=(await doc.list(d.get('BC'))).map(Number),gr=await doc.key(g,'Group'),cs=gr instanceof PdfDict&&gr.has('CS')?await pdfColorSpace(doc,gr.get('CS'),await doc.key(g,'Resources')):pdfByCount(bc.length);c.fillStyle=pdfCss(cs&&bc.length>=cs.n&&bc.length?cs.rgb(bc):[0,0,0]);c.fillRect(0,0,b.w,b.h)}
+  await this.child(c,b.x,b.y,this.s.m,[b.x,b.y,b.x+b.w,b.y+b.h],p=>p.form(g));const im=c.getImageData(0,0,b.w,b.h),q=im.data,t=tr?Uint8ClampedArray.from({length:256},(_,i)=>tr([i/255])[0]*255):null;
+  for(let i=0;i<q.length;i+=4){const v=lum?Math.round(q[i]*.3+q[i+1]*.59+q[i+2]*.11):q[i+3];q[i+3]=t?t[v]:v}c.putImageData(im,0,0);return {cv,x:b.x,y:b.y}}
+
+ // Livelli (contenuti facoltativi): quelli spenti all'apertura non si disegnano.
+ async mark(o){const d=o instanceof PdfName?await this.doc.key(await this.doc.key(this.res,'Properties'),o.name):o,off=d instanceof PdfDict&&await this.unseen(d);this.marks.push(off);if(off)this.off++}
+ unmark(){if(this.marks.pop())this.off--}
+ async unseen(d){const doc=this.doc;if(!(d instanceof PdfDict))return false;if(!doc.layers)doc.layers=(async()=>{const o=await doc.key(await doc.get(doc.trailer.get('Root')),'OCProperties'),c=await doc.key(o,'D'),all=await doc.list(await doc.key(o,'OCGs')),off=new Set(pdfIsName(await doc.key(c,'BaseState'),'OFF')?all:[]);for(const x of await doc.list(await doc.key(c,'ON')))off.delete(x);for(const x of await doc.list(await doc.key(c,'OFF')))off.add(x);return off})();
+  const off=await doc.layers;if(!pdfIsName(d.get('Type'),'OCMD'))return off.has(d);const g=await doc.get(d.get('OCGs')),l=(Array.isArray(g)?await doc.list(g):[g]).filter(x=>x instanceof PdfDict),p=(await doc.key(d,'P'))?.name;if(!l.length)return false;const n=l.filter(x=>off.has(x)).length;return p==='AllOn'?n>0:p==='AnyOff'?n===0:p==='AllOff'?n<l.length:n===l.length}
  // Immagini: occupano il quadrato da 0 a 1 della matrice corrente. Quelle non mostrabili lasciano un riquadro grigio.
- async image(o){const s=this.s,doc=this.doc;if(this.off)return;const mask=await doc.key(o,'ImageMask','IM')===true;if(mask?s.fill.none:this.mono)return;const im=await this.picture(o,mask);this.ink(s.ca);const c=this.c;
-  if(!im){this.at(s.m);c.fillStyle='rgb(230,230,230)';c.fillRect(0,0,1,1);return}
-  const m=pdfSnap(s.m),up=Math.min(Math.hypot(m[0],m[1])/im.w,Math.hypot(m[2],m[3])/im.h);this.at(pdfMul([1/im.w,0,0,-1/im.h,0,1],m));c.imageSmoothingEnabled=up<2||await doc.key(o,'Interpolate','I')===true;c.imageSmoothingQuality='high';c.drawImage(im.bitmap,0,0)}
+ async image(o){const s=this.s,doc=this.doc;if(this.off)return;const mask=await doc.key(o,'ImageMask','IM')===true;if(mask?s.fill.none:this.mono)return;if(mask&&s.fill.pattern){const p=await this.picture(o,mask);return p?this.shaped('fill',pdfBounds(s.m,[0,0,1,1]),s.ca,()=>this.stick(p,true)):undefined}
+  const im=await this.picture(o,mask);if(!im){this.brush(s.m,s.ca);const c=this.c;c.fillStyle='rgb(230,230,230)';c.fillRect(0,0,1,1);return}this.stick(im,await doc.key(o,'Interpolate','I')===true)}
+ stick(im,smooth){const s=this.s,m=pdfSnap(s.m),up=Math.min(Math.hypot(m[0],m[1])/im.w,Math.hypot(m[2],m[3])/im.h);this.brush(pdfMul([1/im.w,0,0,-1/im.h,0,1],m),s.ca);const c=this.c;c.imageSmoothingEnabled=up<2||smooth;c.imageSmoothingQuality='high';c.drawImage(im.bitmap,0,0)}
  // Le immagini ripetute nella pagina (loghi, sfondi) si preparano una volta sola, finché stanno in memoria.
  async picture(o,mask){const all=this.pictures=this.pictures||new Map(),css=mask?this.s.fill.css:'';let e=all.get(o);if(e&&e.css===css)return e.im;const im=await pdfImage(this.doc,o,this.res,{makeCanvas:this.makeCanvas,ink:mask?css.match(/\d+/g).map(Number):undefined,pause:()=>this.pause()});if(im)im.bitmap=pdfSurface(im,this.makeCanvas),im.rgba=null;
   all.delete(o);all.set(o,{css,im});let sum=0;for(const x of all.values())sum+=x.im?x.im.w*x.im.h:0;for(const [k,x] of all){if(sum<=32e6||k===o)break;sum-=x.im?x.im.w*x.im.h:0;all.delete(k)}return im}
@@ -221,6 +291,16 @@ function pdfSnap(m){const flat=Math.abs(m[1])<1e-6&&Math.abs(m[2])<1e-6,side=Mat
 // Aggiunge i comandi di un glifo a un tracciato, trasformati se c'è una matrice; b raccoglie gli estremi.
 function pdfTrace(p,cmd,m,b){for(const c of cmd){const a=[];for(let i=1;i<c.length;i+=2){const [x,y]=m?pdfPoint(m,c[i],c[i+1]):[c[i],c[i+1]];a.push(x,y);if(x<b[0])b[0]=x;if(y<b[1])b[1]=y;if(x>b[2])b[2]=x;if(y>b[3])b[3]=y}
  if(c[0]==='M')p.moveTo(a[0],a[1]);else if(c[0]==='L')p.lineTo(a[0],a[1]);else if(c[0]==='C')p.bezierCurveTo(a[0],a[1],a[2],a[3],a[4],a[5]);else p.closePath()}}
+const PDF_BLEND={__proto__:null,Normal:'source-over',Compatible:'source-over',Multiply:'multiply',Screen:'screen',Overlay:'overlay',Darken:'darken',Lighten:'lighten',ColorDodge:'color-dodge',ColorBurn:'color-burn',HardLight:'hard-light',SoftLight:'soft-light',Difference:'difference',Exclusion:'exclusion',Hue:'hue',Saturation:'saturation',Color:'color',Luminosity:'luminosity'};
+// Una superficie: dodici punti sul bordo, quattro interni (dati o ricavati dal bordo) e quattro colori agli angoli. Si divide in quadretti.
+function pdfPatch(P,C,add){const g=[[0,1,2,3],[11,12,13,4],[10,15,14,5],[9,8,7,6]],at=(i,j)=>P[g[i][j]];
+ if(P.length<16){const mix=(...l)=>[0,1].map(k=>l.reduce((s,[f,i,j])=>s+f*at(i,j)[k],0)/9);P=P.concat([mix([-4,0,0],[6,0,1],[6,1,0],[-2,0,3],[-2,3,0],[3,3,1],[3,1,3],[-1,3,3]),mix([-4,0,3],[6,0,2],[6,1,3],[-2,0,0],[-2,3,3],[3,3,2],[3,1,0],[-1,3,0]),mix([-4,3,3],[6,3,2],[6,2,3],[-2,3,0],[-2,0,3],[3,0,2],[3,2,0],[-1,0,0]),mix([-4,3,0],[6,3,1],[6,2,0],[-2,3,3],[-2,0,0],[3,0,1],[3,2,3],[-1,0,3])])}
+ const X=P.map(p=>p[0]),Y=P.map(p=>p[1]),n=pdfClamp(Math.ceil(Math.max(Math.max(...X)-Math.min(...X),Math.max(...Y)-Math.min(...Y))/8)||4,4,24),B=t=>{const u=1-t;return [u*u*u,3*t*u*u,3*t*t*u,t*t*t]};let up=null;
+ for(let a=0;a<=n;a++){const u=a/n,bu=B(u),row=[];for(let b=0;b<=n;b++){const v=b/n,bv=B(v);let x=0,y=0;for(let i=0;i<4;i++)for(let j=0;j<4;j++){const w=bu[i]*bv[j],q=at(i,j);x+=w*q[0];y+=w*q[1]}row.push({p:[x,y],c:C[0].map((_,k)=>(1-u)*((1-v)*C[0][k]+v*C[1][k])+u*((1-v)*C[3][k]+v*C[2][k]))})}
+  if(up)for(let b=1;b<=n;b++){add(up[b-1],up[b],row[b-1]);add(up[b],row[b-1],row[b])}up=row}}
+// Riempie un triangolo con i colori dei vertici. I bordi contano per intero: fra due triangoli vicini non restano fessure.
+function pdfTriangle(px,w,h,{v:[a,b,c],ramp}){const [ax,ay]=a.p,[bx,by]=b.p,[cx,cy]=c.p,d=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);if(!d||!Number.isFinite(d))return;const x0=Math.max(0,Math.floor(Math.min(ax,bx,cx))),x1=Math.min(w-1,Math.ceil(Math.max(ax,bx,cx))),y0=Math.max(0,Math.floor(Math.min(ay,by,cy))),y1=Math.min(h-1,Math.ceil(Math.max(ay,by,cy)));
+ for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const X=x+.5-cx,Y=y+.5-cy,p=((by-cy)*X+(cx-bx)*Y)/d,q=((cy-ay)*X+(ax-cx)*Y)/d,r=1-p-q;if(p<-1e-6||q<-1e-6||r<-1e-6)continue;const i=(y*w+x)*4;let o;if(ramp)o=ramp.c[pdfClamp(Math.round((p*a.c[0]+q*b.c[0]+r*c.c[0]-ramp.a)*ramp.k),0,255)];else o=[0,1,2].map(k=>p*a.c[k]+q*b.c[k]+r*c.c[k]);px[i]=o[0];px[i+1]=o[1];px[i+2]=o[2];px[i+3]=255}}
 // Comandi: numero di argomenti, funzione, e 1 se non sono tutti numeri (2: se ne accettano quanti ce ne sono).
 const PDF_OPS={__proto__:null,q:[0,p=>p.save()],Q:[0,p=>p.restore()],cm:[6,(p,a)=>{const m=pdfMul(a,p.s.m);if(m.every(Number.isFinite))p.s.m=m}],
  w:[1,(p,a)=>{p.s.lw=a[0]}],J:[1,(p,a)=>{p.s.cap=a[0]}],j:[1,(p,a)=>{p.s.join=a[0]}],M:[1,(p,a)=>{p.s.miter=a[0]}],i:[1,()=>{}],ri:[1,()=>{},1],gs:[1,(p,a)=>p.extState(a[0]?.name),1],
@@ -234,7 +314,7 @@ const PDF_OPS={__proto__:null,q:[0,p=>p.save()],Q:[0,p=>p.restore()],cm:[6,(p,a)
  Tf:[2,(p,a)=>p.setFont(a[0]?.name,Number(a[1])||0),1],Td:[2,(p,a)=>p.textMove(a[0],a[1])],TD:[2,(p,a)=>{p.s.tl=-a[1];p.textMove(a[0],a[1])}],Tm:[6,(p,a)=>{p.tm=p.lm=a.slice()}],'T*':[0,p=>p.textMove(0,-p.s.tl)],
  Tj:[1,(p,a)=>p.show(a),1],TJ:[1,(p,a)=>p.show(Array.isArray(a[0])?a[0]:a),1],"'":[1,(p,a)=>{p.textMove(0,-p.s.tl);return p.show(a)},1],'"':[3,(p,a)=>{p.s.tw=Number(a[0])||0;p.s.tc=Number(a[1])||0;p.textMove(0,-p.s.tl);return p.show([a[2]])},1],
  d0:[2,()=>{}],d1:[6,p=>{p.mono=true}],Do:[1,(p,a)=>p.object(a[0]?.name),1],BI:[0,p=>p.inline()],EI:[0,()=>{}],
- BX:[0,p=>{p.compat++}],EX:[0,p=>{p.compat=Math.max(0,p.compat-1)}],BMC:[1,()=>{},1],BDC:[2,()=>{},1],EMC:[0,()=>{}],MP:[1,()=>{},1],DP:[2,()=>{},1]};
+ BX:[0,p=>{p.compat++}],EX:[0,p=>{p.compat=Math.max(0,p.compat-1)}],sh:[1,async(p,a)=>{if(p.off)return;const o=await p.resource('Shading',a[0]?.name);if(o)await p.shade(o,p.s.m,p.s.box,false)},1],BMC:[1,p=>{p.marks.push(false)},1],BDC:[2,(p,a)=>pdfIsName(a[0],'OC')?p.mark(a[1]):void p.marks.push(false),1],EMC:[0,p=>p.unmark()],MP:[1,()=>{},1],DP:[2,()=>{},1]};
 // Operatori scritti attaccati («refQ»): si dividono solo se tutta la parola è fatta di operatori noti.
 function pdfSplitOps(w){if(w.length>12)return null;for(let n=Math.min(3,w.length-1);n>0;n--){const a=w.slice(0,n);if(!Object.hasOwn(PDF_OPS,a))continue;const r=w.slice(n);if(Object.hasOwn(PDF_OPS,r))return [a,r];const b=pdfSplitOps(r);if(b)return [a,...b]}return null}
 
@@ -248,5 +328,5 @@ async function pdfRender(doc,page,ctx,{scale=1,signal=null,makePath=()=>new Path
   const c=await doc.get(page.dict.get('Contents')),sink=new PdfSink(Math.min(doc.limits.stream,64e6));for(const x of Array.isArray(c)?c:[c]){const st=await doc.get(x);if(st instanceof PdfStream)sink.add(await doc.stream(st));else if(x!=null)doc.warn('contenuto-mancante');sink.put(10)}if(sink.full)doc.warn('flusso-troppo-grande');
   await p.run(sink.bytes(),page.resources)}
  catch(e){if(e!==PDF_STOP)throw e}
- finally{p.extra=0;p.floor=0;while(p.stack.length)p.restore();ctx.restore();doc.page=null;free()}
+ finally{p.extra=0;p.floor=0;p.flush();while(p.stack.length)p.restore();ctx.restore();doc.page=null;free()}
  return {warnings:doc.warnings.filter(x=>x.page===n),texts:p.texts}}
