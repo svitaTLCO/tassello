@@ -110,8 +110,18 @@ async function pdfRaster(doc,b,{w,h,bpc,cs,dec,row,mask,ink,pause,cut,flat,want}
  let pal=null;if(n===1){pal=new Uint8ClampedArray(1024);for(let v=0;v<=max;v++){const c=mask?ink:cs.rgb([luts[0][v]]);pal.set([c[0],c[1],c[2],mask&&luts[0][v]>=.5?0:255],v*4)}}
  const direct=cs===PDF_RGB?luts.map(l=>Uint8ClampedArray.from(l,v=>v*255)):null,[fx,fy,part]=pdfShrink(w,h,doc.limits.raster,want),f=fx*fy,W=Math.ceil(w/fx),H=Math.ceil(h/fy),rgba=new Uint8ClampedArray(W*H*4),line=f>1?new Uint8ClampedArray(w*4):null,pal32=pal&&new Uint32Array(pal.buffer),px32=new Uint32Array((line||rgba).buffer),sum=f>1?new Float64Array(W*5):null,line0=new Uint8Array(w*n),v=Array(n).fill(0);let last=-1,lc=[0,0,0];
  const cutting=cut&&cut.length>=2*n,grid=!pal&&!direct&&(n===3||n===4)&&w*h>2e4?pdfGrid(cs,luts):null;
+ // Quando si riduce, i casi comuni (1 bit, grigi, RGB) sommano i campioni senza passare dai colori: ch canali per casella, pop conta i bit accesi.
+ const gray=pal&&pal.every((v,i)=>i&3?(i&3)===3?v===255||i>max*4+3:v===pal[i&~3]:true),ch=f>1&&!cutting?pal&&bits===1||gray?1:direct?3:0:0,tot=ch?new Float64Array(W*ch):null,tone=gray&&bits>1?Uint8Array.from({length:max+1},(_,v)=>pal[v*4]):null,pop=ch&&bits===1&&(fx===2||fx===4||fx%8===0)?Uint8Array.from({length:256},(_,v)=>{let k=0;for(;v;v&=v-1)k++;return k}):null;let seen=0;
  const beat=Math.max(1,Math.min(64,262144/w|0));for(let y=0;y<lines;y++){if(pause&&!(y%beat))await pause();const at=y*row,o=line||rgba;let p=line?0:y*w*4;
-  let raw=line0;if(flat||bits===8&&wide===1)raw=b.subarray(at,at+w*n);else if(bits===8)for(let i=0,q=at;i<raw.length;i++,q+=wide)raw[i]=b[q];else for(let i=0,bit=0;i<raw.length;i++,bit+=bits)raw[i]=b[at+(bit>>3)]>>(8-bits-(bit&7))&max;
+  if(pop){if(fx===2)for(let s=0,q=at,e=at+(w+7>>3);q<e;s+=4,q++){const v=b[q];tot[s]+=pop[v&192];tot[s+1]+=pop[v&48];tot[s+2]+=pop[v&12];tot[s+3]+=pop[v&3]}
+   else if(fx===4)for(let s=0,q=at,e=at+(w+7>>3);q<e;s+=2,q++){const v=b[q];tot[s]+=pop[v&240];tot[s+1]+=pop[v&15]}
+   else for(let s=0,q=at,e=at+(w+7>>3),k=fx>>3;q<e;s++){let m=0;for(const z=Math.min(e,q+k);q<z;q++)m+=pop[b[q]];tot[s]+=m}
+   if(w&7){const v=b[at+(w>>3)],x=w&~7;for(let i=w&7;i<8;i++)if(v>>7-i&1){const s=(x+i)/fx|0;if(s<tot.length)tot[s]--}}}
+  let raw=line0;if(pop);else if(flat||bits===8&&wide===1)raw=b.subarray(at,at+w*n);else if(bits===8)for(let i=0,q=at;i<raw.length;i++,q+=wide)raw[i]=b[q];else for(let i=0,bit=0;i<raw.length;i++,bit+=bits)raw[i]=b[at+(bit>>3)]>>(8-bits-(bit&7))&max;
+  if(ch){if(!pop){if(ch===1)for(let s=0,i=0;i<w;s++){let m=0;const e=Math.min(w,i+fx);if(tone)for(;i<e;i++)m+=tone[raw[i]];else for(;i<e;i++)m+=raw[i];tot[s]+=m}
+    else{const [A,B,C]=direct;for(let s=0,i=0,z=w*3;i<z;s+=3){let r=0,g=0,u=0;for(const e=Math.min(z,i+fx*3);i<e;i+=3){r+=A[raw[i]];g+=B[raw[i+1]];u+=C[raw[i+2]]}tot[s]+=r;tot[s+1]+=g;tot[s+2]+=u}}}
+   seen++;if((y+1)%fy===0||y===lines-1){for(let s=0,q=Math.floor(y/fy)*W*4;s<W;s++,q+=4){const k=seen*(s===W-1?w-s*fx:fx);if(ch===3){rgba[q]=tot[s*3]/k;rgba[q+1]=tot[s*3+1]/k;rgba[q+2]=tot[s*3+2]/k;rgba[q+3]=255}
+      else if(tone){rgba[q]=rgba[q+1]=rgba[q+2]=tot[s]/k;rgba[q+3]=255}else{const z=tot[s],o=k-z,a0=pal[3]*o,a1=pal[7]*z,a=a0+a1;if(a){for(let j=0;j<3;j++)rgba[q+j]=(pal[j]*a0+pal[4+j]*a1)/a;rgba[q+3]=a/k}}}tot.fill(0);seen=0}continue}
   if(pal32)for(let i=0,q=p>>2;i<w;i++)px32[q++]=pal32[raw[i]];
   else if(grid)grid(raw,w,o,p);
   else if(direct)for(let i=0;i<raw.length;i+=3,p+=4){o[p]=direct[0][raw[i]];o[p+1]=direct[1][raw[i+1]];o[p+2]=direct[2][raw[i+2]];o[p+3]=255}
@@ -171,7 +181,7 @@ class PdfPainter{
   try{return await fn()}finally{this.extra=0;while(this.stack.length>this.floor)this.restore();[this.floor,this.extra,this.path,this.hair,this.pb,this.clipRule,this.cx,this.cy,this.tm,this.lm,this.res,this.mono,this.marks,this.off,this.tclip,this.base]=keep;this.active.delete(key);this.restore()}}
  async pause(){if(this.signal?.aborted)throw pdfError('interrotto','Disegno interrotto');if(performance.now()-this.turn<this.yieldMs)return;await pdfYield();this.turn=performance.now();if(this.signal?.aborted)throw pdfError('interrotto','Disegno interrotto')}
  // Legge ed esegue un contenuto. Un errore costa un comando, non la pagina; troppi errori di fila fermano la lettura.
- async run(bytes,res){const lx=new PdfLexer(bytes);let args=[],bad=0,words=0;this.res=res;this.lx=lx;const had=this.defaults;this.defaults=await this.usual(res);try{return await this.steps(lx,args,bad,words)}finally{this.defaults=had}}
+ async run(bytes,res){const lx=new PdfLexer(bytes);let args=[],bad=0,words=0;this.res=res;const had=this.defaults,back=this.lx;this.lx=lx;this.defaults=await this.usual(res);try{return await this.steps(lx,args,bad,words)}finally{this.defaults=had;this.lx=back}}
  // DefaultGray, DefaultRGB e DefaultCMYK delle risorse sostituiscono i colori del dispositivo.
  async usual(res){const all=await this.doc.key(res,'ColorSpace');if(!(all instanceof PdfDict))return null;let o=null;for(const k in PDF_DEFAULTS)if(all.has(PDF_DEFAULTS[k])){const c=await pdfColorSpace(this.doc,new PdfName('Device'+k),res);if(c&&c!==PDF_DEVICE['Device'+k])(o=o||{})[k]=c}return o}
  async steps(lx,args,bad,words){
@@ -384,11 +394,12 @@ class PdfPainter{
  async picture(o,mask){const all=this.pictures=this.pictures||new Map(),m=this.s.m,xf=this.s.xf,want=[Math.hypot(m[0],m[1]),Math.hypot(m[2],m[3])],css=mask?this.s.fill.css:'';let e=all.get(o);if(e&&e.css===css&&e.xf===xf&&(e.im?.full!==false||e.want[0]>=want[0]*.99&&e.want[1]>=want[1]*.99))return e.im;const im=await pdfImage(this.doc,o,this.res,{makeCanvas:this.makeCanvas,ink:mask?css.match(/\d+/g).map(Number):undefined,want,pause:()=>this.pause()});if(im&&xf&&!mask){const q=im.rgba||pdfPixels(im.bitmap,this.makeCanvas);for(let i=0;i<q.length;i+=4)for(let k=0;k<3;k++)q[i+k]=xf[k][q[i+k]];im.rgba=q;im.bitmap=null}if(im)im.bitmap=pdfSurface(im,this.makeCanvas),im.rgba=null;
   all.delete(o);all.set(o,{css,xf,want,im});let sum=0;for(const x of all.values())sum+=x.im?x.im.w*x.im.h:0;for(const [k,x] of all){if(sum<=32e6||k===o)break;sum-=x.im?x.im.w*x.im.h:0;all.delete(k)}return im}
  // Immagine scritta nei contenuti: BI voci ID dati EI. Senza filtri la lunghezza si calcola; altrimenti EI vale solo se dopo ci sono comandi credibili.
- async inline(){const lx=this.lx,b=lx.b,m=new Map();for(;;){const k=lx.next();if(k===PDF_EOF)return;if(k instanceof PdfOp){if(k.op==='ID')break;continue}if(!(k instanceof PdfName))continue;const v=lx.next();if(v instanceof PdfOp){if(v.op==='ID')break;continue}m.set(k.name,v)}
+ // Lo stesso contenuto (i glifi Type 3, i form) torna molte volte: l'immagine già letta si ritrova dalla sua posizione.
+ async inline(){const lx=this.lx,b=lx.b,m=new Map(),from=lx.pos,memo=this.doc.inlines??=new WeakMap();let all=memo.get(b);const had=all?.get(from);if(had){lx.pos=had.next;return this.image(had.st)}for(;;){const k=lx.next();if(k===PDF_EOF)return;if(k instanceof PdfOp){if(k.op==='ID')break;continue}if(!(k instanceof PdfName))continue;const v=lx.next();if(v instanceof PdfOp){if(v.op==='ID')break;continue}m.set(k.name,v)}
   let s=lx.pos;if(b[s]===13&&b[s+1]===10)s+=2;else if(PDF_CH[b[s]]===1)s++;const d=new PdfDict(m),get=(...k)=>this.doc.key(d,...k),ei=p=>b[p]===69&&b[p+1]===73&&(p+2>=b.length||PDF_CH[b[p+2]]&3);let end=-1,next=-1;
   if(!m.has('Filter')&&!m.has('F')){const mask=await get('ImageMask','IM')===true,cs=mask?PDF_GRAY:await pdfColorSpace(this.doc,m.get('ColorSpace')??m.get('CS')??null,this.res),n=(cs?.n||1)*(mask?1:await get('BitsPerComponent','BPC')||8),size=Math.ceil((await get('Width','W')||0)*n/8)*(await get('Height','H')||0);let p=s+size;while(PDF_CH[b[p]]===1)p++;if(ei(p)){end=s+size;next=p+2}}
   if(end<0)for(let p=b.indexOf(69,s);p>=0;p=b.indexOf(69,p+1))if(ei(p)&&this.credible(b,p+2)){end=p>s&&PDF_CH[b[p-1]]===1?p-1:p;next=p+2;break}
-  if(end<0){this.warn('immagine-incompleta');end=next=b.length}lx.pos=next;return this.image(new PdfStream(d,b.subarray(s,end)))}
+  if(end<0){this.warn('immagine-incompleta');end=next=b.length}lx.pos=next;const st=new PdfStream(d,b.subarray(s,end));if(!all)memo.set(b,all=new Map());if(all.size<1e4)all.set(from,{st,next});return this.image(st)}
  credible(b,p){const lx=new PdfLexer(b.subarray(p,p+1000));try{for(let i=0;i<12;i++){const o=lx.next();if(o===PDF_EOF)return true;if(o instanceof PdfOp)return !!(PDF_OPS[o.op]||pdfSplitOps(o.op))}}catch(e){}return false}
 }
 // Le immagini dritte si appoggiano ai punti interi dello schermo: così le strisce di una scansione non lasciano fessure.
