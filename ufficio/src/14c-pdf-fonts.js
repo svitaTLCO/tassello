@@ -172,7 +172,9 @@ function pdfGlyphText(n){if(!n||n==='.notdef'||n.length>200)return '';let t=PDF_
 const PDF_TEXT_NAME=(()=>{const m=new Map();for(const [n,t] of PDF_NAMES)if(!m.has(t))m.set(t,n);for(const b of 'AEIOUYaeiouyCcDdGgHhJjKkLlNnRrSsTtWwZz')for(const k of Object.keys(PDF_MARKS)){const t=(b+PDF_MARKS[k]).normalize('NFC');if(t.length===1&&!m.has(t))m.set(t,b+k)}return m})();
 const pdfNameOf=t=>/^[A-Za-z]$/.test(t)?t:PDF_TEXT_NAME.get(t)||'';
 const PDF_WINANSI=Array.from({length:256},(_,c)=>c<32?'':c===0xA0?'space':c===0xAD?'hyphen':pdfNameOf(new TextDecoder('windows-1252').decode(Uint8Array.of(c)))||(c>126?'bullet':''));
-const PDF_ENCODINGS={__proto__:null,WinAnsiEncoding:PDF_WINANSI,MacRomanEncoding:PDF_MACROMAN,StandardEncoding:PDF_STANDARD};
+const PDF_ENCODINGS={__proto__:null,WinAnsiEncoding:PDF_WINANSI,MacRomanEncoding:PDF_MACROMAN,StandardEncoding:PDF_STANDARD,MacExpertEncoding:(()=>{const t=Array(256).fill(''),s='016d6e8h6f6g6h6i6j6k6l6m0d0e0f2r6n6o6p6q6r6s6t6u6v6w0r0s006y007000000000a300004e4b4j8w8x8y8z90910000000000007e31327f7g7h007i7j8r7l7m7n7o7p7q7r7s7t7u7v7w7x7y7z808182838485868788898a8b8c8d8e8f00007173000000009o9n9p9r9q9s9u9w9v9x9ya09za1a2a4a6a5a7a9a8adacaeaf00979d9c9f9h9g8j009j9b008l008n7a9e009m9lag009k0000ah009i998k9tab8v9a8i0000000000008u0000000000aa8q7k000000008g00ai00464k4p93949596989200757b7d0000767c740000000000778s8m8p7279786x6z8o8t';for(let i=0;i<s.length;i+=2){const k=parseInt(s.slice(i,i+2),36);if(k)t[32+i/2]=PDF_SID[k]}return t})()};
+// Le codifiche asiatiche predefinite: il browser sa tradurle in Unicode; il font di sistema, o la mappa di quello incorporato, fa il resto.
+const pdfAsian=n=>/RKSJ/.test(n)?'shift_jis':/^(EUC-[HV]|EUC)/.test(n)?'euc-jp':/^(GB|GBK|GBpc)/.test(n)?'gb18030':/^(B5|HK|ETen|ETHK)/.test(n)?'big5':/^KSC/.test(n)?'euc-kr':'';
 const pdfAt=(parts)=>{const t=Array(256).fill('');for(const [c,s] of parts)[...s].forEach((x,i)=>{if(x!=='\0')t[c+i]=x});return t},pdfRun=(a,n)=>Array.from({length:n},(_,i)=>String.fromCharCode(a+i)).join('');
 // I caratteri di Symbol e ZapfDingbats quando il font non è incorporato.
 const PDF_SYMBOL=pdfAt([[32,' !∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_‾αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼'],[160,'€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…⏐⎯↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪\0〉∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭']]);
@@ -248,14 +250,18 @@ async function pdfFont(doc,dict){const key=(...a)=>doc.key(dict,...a),sub=(await
 async function pdfCidFont(doc,dict,d,font,toUni,memo,lost){const face=font.face,en=await doc.key(dict,'Encoding');let map=null,uni=false,n=en?.name||'';
  if(en instanceof PdfStream){map=pdfCMap(await doc.stream(en));const w=await doc.key(en,'WMode');if(typeof w==='number')map.wmode=w;font.vertical=map.wmode===1;n=map.use;const u=await doc.key(en,'UseCMap');if(u instanceof PdfName)n=u.name}
  else font.vertical=/(^|-)V$/.test(n);
- uni=/^Uni\w+-(UCS2|UTF16)-/.test(n);let lack=false;if(n&&!/^Identity-[HV]$/.test(n)){lack=true;doc.warn('mappa-non-supportata',n)}
+ uni=/^Uni\w+-(UCS2|UTF16)-/.test(n);const asia=pdfAsian(n),by=asia&&new TextDecoder(asia),look=face&&(uni||asia)?face.cmap?.(3,10)||face.cmap?.(3,1)||face.cmap?.(0,3)||face.cmap?.(0,4):null;
+ const lack=!!n&&!/^Identity-[HV]$/.test(n)&&(!(uni||asia)||!!face&&!look);if(lack)doc.warn('mappa-non-supportata',n);
  const gm=await doc.key(d,'CIDToGIDMap'),gids=gm instanceof PdfStream?await doc.stream(gm):null,dw=await doc.key(d,'DW'),W=new Map(),wl=await doc.list(d.get('W')),spans=[];
  for(let i=0;i<wl.length;){const a=wl[i],b=wl[i+1];if(Array.isArray(b)){const l=await doc.list(b);l.forEach((w,k)=>W.set(a+k,w));i+=2}else{if(typeof wl[i+2]==='number')spans.push([a,b,wl[i+2]]);i+=3}}
  const width=c=>{const w=W.get(c);if(typeof w==='number')return w;for(const [a,b,v] of spans)if(c>=a&&c<=b)return v;return typeof dw==='number'?dw:1000};
  const v2=await doc.list(d.get('DW2')),vy=typeof v2[0]==='number'?v2[0]:880,wy=typeof v2[1]==='number'?v2[1]:-1000;if(!lack)lost();
+ // W2: avanzamento e origine verticali, per singoli caratteri o per intervalli.
+ const v2s=new Map(),z=await doc.list(d.get('W2'));for(let i=0;i<z.length;){const a=z[i],b=z[i+1];if(Array.isArray(b)){const l=await doc.list(b);for(let k=0;k+2<l.length;k+=3)v2s.set(a+k/3,l.slice(k,k+3));i+=2}else{if(b-a<65536)for(let c=a;c<=b;c++)v2s.set(c,z.slice(i+2,i+5));i+=5}}
  const glyph=(code,len)=>{const k=len*0x100000000+code;let g=memo.get(k);if(g)return g;let cid=code;if(map&&(map.chars.size||map.ranges.length)){const f=map.find(code);cid=f&&typeof f[0]==='number'?f[0]+f[1]:0}
-  const id=!face?0:gids?(gids[cid*2]<<8|gids[cid*2+1])||0:face.byCid(cid),w=width(cid);let t=pdfToText(toUni,code);if(t==null)t=uni?String.fromCharCode(code):'';
-  g={code,width:w,gid:id,text:t,space:len===1&&code===32,name:''};if(font.vertical){g.vx=w/2;g.vy=vy;g.wy=wy}memo.set(k,g);return g};
+  let t=pdfToText(toUni,code);const u=uni?code>65535?String.fromCharCode(code>>>16,code&65535):String.fromCharCode(code):by?by.decode(Uint8Array.of(code>>>24,code>>16&255,code>>8&255,code&255).subarray(4-len)).replace('\ufffd',''):'';if(t==null)t=u;
+  const id=!face?0:look?look(u.codePointAt(0)||0):gids?(gids[cid*2]<<8|gids[cid*2+1])||0:face.byCid(cid),w=by&&len<2?W.size||spans.length?500:pdfStdWidth('h',t):width(uni||by?-1:cid),V=v2s.get(cid);
+  g={code,width:w,gid:id,text:t,space:len===1&&code===32,name:''};if(font.vertical){g.wy=V?V[0]:wy;g.vx=V?V[1]:w/2;g.vy=V?V[2]:vy}memo.set(k,g);return g};
  const spaces=map?.spaces.length?map.spaces:null;
- font.decode=s=>{const b=s.bytes,out=[];for(let p=0;p<b.length;){let len=2;if(spaces){len=0;for(let k=1;k<=4&&!len&&p+k<=b.length;k++)if(spaces.some(x=>x.n===k&&x.lo.every((lo,i)=>b[p+i]>=lo&&b[p+i]<=x.hi[i])))len=k;len=len||Math.min(...spaces.map(x=>x.n))}
+ font.decode=s=>{const b=s.bytes,out=[];for(let p=0;p<b.length;){let len=2;if(by&&!spaces){const c=b[p];len=c<128||asia==='shift_jis'&&c>160&&c<224||c===128||c===255?1:asia==='gb18030'&&b[p+1]>47&&b[p+1]<58?4:asia==='euc-jp'&&c===143?3:2}else if(n.includes('UTF16')&&!spaces&&(b[p]&0xFC)===0xD8)len=4;else if(spaces){len=0;for(let k=1;k<=4&&!len&&p+k<=b.length;k++)if(spaces.some(x=>x.n===k&&x.lo.every((lo,i)=>b[p+i]>=lo&&b[p+i]<=x.hi[i])))len=k;len=len||Math.min(...spaces.map(x=>x.n))}
    len=Math.min(len,b.length-p);let c=0;for(let i=0;i<len;i++)c=c*256+b[p+i];p+=len;out.push(glyph(c,len))}return out}}

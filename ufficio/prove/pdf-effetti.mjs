@@ -100,12 +100,11 @@ const pages = (n, res, content) => { const o = onePage('', ''); o[2] = `<</Type/
 const codes = async (d, i) => (await pdfRender(d, d.pages[i], makeCanvas(50, 50).ctx, { makePath, makeCanvas })).warnings.map(w => w.code).sort();
 test('gli avvisi di font e colori valgono per ogni pagina che li usa', async () => {
   const d = await pdfOpen(makePdf({ ...pages(2, '/Font<</F 10 0 R/G 11 0 R/H 12 0 R>>/ColorSpace<</C[/Separation/X/DeviceGray 13 0 R]>>', 'BT /F 9 Tf (A) Tj /G 9 Tf <0041> Tj /H 9 Tf (AB) Tj ET /C cs 1 scn 0 0 9 9 re f'), 10: '<</Type/Font/Subtype/TrueType/BaseFont/Garamond>>', 11: '<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/90ms-RKSJ-H/DescendantFonts[<</Subtype/CIDFontType0/BaseFont/X>>]>>', 12: '<</Type/Font/Subtype/TrueType/BaseFont/Y/FirstChar 65/Widths[500 500]/FontDescriptor 14 0 R/Encoding/WinAnsiEncoding>>', 13: '<</FunctionType 9>>', 14: '<</Flags 32/FontFile2 15 0 R>>', 15: { s: makeTtf({ glyphs: [null, { comp: [[1, 1, 1]] }, { c: box(500) }], cmap: [[3, 1, 4, { 65: 1, 66: 2 }]] }) } }));
-  const a = await codes(d, 0), b = await codes(d, 1); for (const c of ['font-sostituito', 'mappa-non-supportata', 'funzione-sconosciuta', 'glifo-illeggibile']) ok(a.includes(c), 'manca ' + c + ': ' + a); eq(b, a);
+  const a = await codes(d, 0), b = await codes(d, 1); for (const c of ['font-sostituito', 'funzione-sconosciuta', 'glifo-illeggibile']) ok(a.includes(c), 'manca ' + c + ': ' + a); eq(b, a);
 });
 test('il tetto degli avvisi vale per pagina e si vede', async () => {
   const d = await pdfOpen(makePdf(pages(600, '', '/Manca gs'))); for (let i = 0; i < 599; i++) await codes(d, i); eq(await codes(d, 599), ['risorsa-mancante']);
   const e = await pdfOpen(makePdf(pages(1, '', Array.from({ length: 300 }, (_, i) => `/M${i} gs`).join(' ')))), w = await codes(e, 0); eq([w.length, w.filter(c => c === 'troppi-avvisi').length], [201, 1]);
 });
 test('d1 fuori da un glifo non ferma i colori', async () => eq((await draw('9 0 0 0 9 9 d1 0 1 0 rg 0 0 50 50 re f')).p(10, 10), G));
-test('gruppo knockout: avviso', async () => ok((await draw('/X Do', '/XObject<</X 10 0 R>>', form(10, two, '/Group<</S/Transparency/K true>>'))).warnings.includes('gruppo-knockout')));
 await run('Effetti');

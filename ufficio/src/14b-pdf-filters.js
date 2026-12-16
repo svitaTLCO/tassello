@@ -184,7 +184,7 @@ class PdfJbig2{
    for(let x=0;x<w;x++){if(y>0&&x+e1<w)c|=d[u+x+e1]<<s1;if(r2&&y>1&&x+e2<w)c|=d[v+x+e2]<<s2;let k=c;if(own){k&=wipe;for(let i=0;i<g.at.length;i++)k|=px(x+at[2*i],y+at[2*i+1])<<g.at[i]}
     const p=skip&&skip[o+x]?0:ar.bit(cx,k);d[o+x]=p;c=c<<1&keep|p}}}
  // Raffinamento: m si ricava dall'immagine r spostata di (dx,dy).
- refine(ar,cx,m,r,dx,dy,t,at,typical){if(typical)this.warn('immagine-incerta');const {w,h,d}=m,G=(x,y)=>x>=0&&x<w&&y>=0&&y<h?d[y*w+x]:0,R=(x,y)=>{x-=dx;y-=dy;return x>=0&&x<r.w&&y>=0&&y<r.h?r.d[y*r.w+x]:0};let ltp=0;
+ refine(ar,cx,m,r,dx,dy,t,at,typical){const {w,h,d}=m,G=(x,y)=>x>=0&&x<w&&y>=0&&y<h?d[y*w+x]:0,R=(x,y)=>{x-=dx;y-=dy;return x>=0&&x<r.w&&y>=0&&y<r.h?r.d[y*r.w+x]:0};let ltp=0;
   for(let y=0;y<h;y++){if(typical)ltp^=ar.bit(cx,t?0x80:0x100);
    for(let x=0;x<w;x++){const v=R(x,y),a=R(x+1,y+1),b=R(x,y+1),c=R(x+1,y),e=R(x-1,y),f=R(x,y-1);if(ltp&&a===v&&b===v&&c===v&&e===v&&f===v&&R(x-1,y+1)===v&&R(x+1,y-1)===v&&R(x-1,y-1)===v){d[y*w+x]=v;continue}
     const near=G(x-1,y)|G(x+1,y-1)<<1|G(x,y-1)<<2;d[y*w+x]=ar.bit(cx,t?near|G(x-1,y-1)<<3|a<<4|b<<5|c<<6|v<<7|e<<8|f<<9:near|G(x+at[0],y+at[1])<<3|a<<4|b<<5|R(x-1,y+1)<<6|c<<7|v<<8|e<<9|R(x+1,y-1)<<10|f<<11|R(x+at[2],y+at[3])<<12)}}}

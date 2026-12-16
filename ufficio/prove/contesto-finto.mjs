@@ -12,6 +12,7 @@ export class Path {
   lineTo(x, y) { this.log.push(['L', x, y]); this.last().p.push([x, y]); }
   bezierCurveTo(a, b, c, d, e, f) { this.log.push(['C', a, b, c, d, e, f]); const s = this.last(), [x, y] = s.p.at(-1); for (let i = 1; i <= 12; i++) { const t = i / 12, u = 1 - t; s.p.push([u * u * u * x + 3 * u * u * t * a + 3 * u * t * t * c + t * t * t * e, u * u * u * y + 3 * u * u * t * b + 3 * u * t * t * d + t * t * t * f]); } }
   rect(x, y, w, h) { this.log.push(['R', x, y, w, h]); this.subs.push({ p: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], closed: true }); }
+  addPath(p, m) { const t = m ? [m.a, m.b, m.c, m.d, m.e, m.f] : [1, 0, 0, 1, 0, 0]; if (!finite(t)) throw Error('addPath non finito'); for (const q of p.subs) this.subs.push({ p: q.p.map(([x, y]) => at(t, x, y)), closed: q.closed }); this.log.push(['P', ...t]); }
   closePath() { this.log.push(['Z']); if (this.subs.length) this.subs.at(-1).closed = true; }
   has(x, y, rule) { let n = 0; for (const { p } of this.subs) for (let i = 0; i < p.length; i++) { const [ax, ay] = p[i], [bx, by] = p[(i + 1) % p.length]; if (ay <= y !== by <= y && x < ax + (y - ay) / (by - ay) * (bx - ax)) n += rule === 'evenodd' || by > ay ? 1 : -1; } return rule === 'evenodd' ? n % 2 === 1 : n !== 0; }
   near(x, y, r) { for (const { p, closed } of this.subs) for (let i = 0; i + (closed ? 0 : 1) < p.length; i++) { const [ax, ay] = p[i], [bx, by] = p[(i + 1) % p.length], dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = l ? ((x - ax) * dx + (y - ay) * dy) / l : 0; if (t < 0 || t > 1) continue; if (Math.hypot(x - ax - t * dx, y - ay - t * dy) <= r) return true; } return false; }
@@ -33,6 +34,7 @@ const CLEAR = [0, 0, 0, 0], BL = { multiply: (b, s) => b * s, screen: (b, s) => 
 function over(dst, src, op) {
   const [as, ad] = [src[3], dst[3]];
   if (op === 'copy') return src; if (op === 'destination-in') return [dst[0], dst[1], dst[2], ad * as]; if (op === 'destination-out') return [dst[0], dst[1], dst[2], ad * (1 - as)]; if (op === 'source-in') return [src[0], src[1], src[2], as * ad];
+  if (op === 'lighter') { const a = Math.min(1, as + ad); return a ? [0, 1, 2].map(i => Math.min(255, (src[i] * as + dst[i] * ad) / a)).concat(a) : CLEAR; }
   if (op === 'destination-over') return over(src, dst, 'source-over');
   const f = BL[op], a = as + ad * (1 - as); if (!a) return CLEAR;
   return [0, 1, 2].map(i => { const s = src[i] / 255, d = dst[i] / 255, m = f ? (1 - ad) * s + ad * f(d, s) : s; return (as * m + ad * d * (1 - as)) / a * 255; }).concat(a);

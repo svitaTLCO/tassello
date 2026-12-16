@@ -160,8 +160,11 @@ class PdfDoc{
   const bytes=this.crypt&&s.num>=0?await this.crypt.stream(s):s.bytes;const r=await pdfDecode(new PdfStream(d,bytes),(c,x)=>this.warn(c,x),{limits:{...this.limits,stream:Math.max(0,Math.min(this.limits.stream,this.limits.total-this.used))}});this.used+=r.bytes.length;return r}
  async stream(x){const s=await this.get(x);return s instanceof PdfStream?(await this.decode(s)).bytes:new Uint8Array(0)}
 
+ // I disegni richiamati più volte si tengono già aperti, fino a 32 MB: i meno usati escono per primi.
+ async form(st){const all=this.kept=this.kept||new Map();let b=all.get(st);if(b)all.delete(st);else{b=await this.stream(st);this.keeping=(this.keeping||0)+b.length}all.set(st,b);for(const [k,x] of all){if(this.keeping<=32e6||k===st)break;all.delete(k);this.keeping-=x.length}return b}
+
  async readPages(){const out=[],seen=new Set(),root=await this.get(this.trailer.get('Root')),KEYS=['Resources','MediaBox','CropBox','Rotate'];
-  const walk=async(x,up,deep)=>{let d=await this.get(x);if(deep>this.limits.depth||out.length>=2e5)return;
+  const walk=async(x,up,deep)=>{let d=await this.get(x);if(deep>this.limits.depth)return;if(out.length>=2e5){this.warn('troppe-pagine');return}
    // Una pagina che non c'è resta vuota al suo posto: le altre non cambiano numero.
    if(!(d instanceof PdfDict)){if(!deep)return;if(!this.repaired)throw Error('pagina');this.page=out.length;this.warn('pagina-mancante');this.page=null;d=new PdfDict()}const v={...up};for(const k of KEYS)if(d.has(k))v[k]=d.get(k);
    if(d.has('Kids')&&!pdfIsName(d.get('Type'),'Page')){if(seen.has(d)){this.warn('pagine-circolari');return}seen.add(d);for(const k of pdfList(await this.get(d.get('Kids'))))await walk(k,v,deep+1)}
@@ -169,7 +172,7 @@ class PdfDoc{
   await walk(await this.key(root,'Pages')&&root.get('Pages'),{},0);return out}
  async pageOf(ref,dict,v){const media=await this.box(v.MediaBox)||[0,0,612,792],crop=await this.box(v.CropBox);let box=media;
   if(crop){const c=[Math.max(media[0],crop[0]),Math.max(media[1],crop[1]),Math.min(media[2],crop[2]),Math.min(media[3],crop[3])];if(c[2]-c[0]>.01&&c[3]-c[1]>.01)box=c}
-  const rot=await this.get(v.Rotate),res=await this.get(v.Resources);return {ref,dict,box,limit:this.limits.canvas,rotate:typeof rot==='number'&&rot%90===0?(rot%360+360)%360:0,resources:res instanceof PdfDict?res:new PdfDict()}}
+  const rot=await this.get(v.Rotate),res=await this.get(v.Resources);return {ref,dict,box,limit:this.limits.canvas,unit:await this.get(dict.get('UserUnit')),rotate:typeof rot==='number'&&rot%90===0?(rot%360+360)%360:0,resources:res instanceof PdfDict?res:new PdfDict()}}
  async box(x){const a=await this.list(x);if(a.length<4||!a.slice(0,4).every(n=>typeof n==='number'))return null;const b=[Math.min(a[0],a[2]),Math.min(a[1],a[3]),Math.max(a[0],a[2]),Math.max(a[1],a[3])];return b[2]-b[0]>.01&&b[3]-b[1]>.01?b:null}
  async loosePages(){const out=[];for(const n of [...this.xref.keys()].sort((a,b)=>a-b)){const d=await this.object(n);if(!(d instanceof PdfDict)||!pdfIsName(d.get('Type'),'Page'))continue;
    const v={},seen=new Set();for(let p=d;p instanceof PdfDict&&!seen.has(p);p=await this.key(p,'Parent')){seen.add(p);for(const k of ['Resources','MediaBox','CropBox','Rotate'])if(!(k in v)&&p.has(k))v[k]=p.get(k)}out.push(await this.pageOf(new PdfRef(n,0),d,v))}return out}
