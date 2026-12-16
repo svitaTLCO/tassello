@@ -9,6 +9,7 @@ class PdfOp{constructor(op){this.op=op}}
 class PdfDict{constructor(map=new Map()){this.map=map}get(k){return this.map.get(k)}has(k){return this.map.has(k)}}
 // num e gen: l'oggetto da cui viene il flusso, serve alla decifratura.
 class PdfStream{constructor(dict,bytes,num=-1,gen=0){this.dict=dict;this.bytes=bytes;this.num=num;this.gen=gen}}
+const pdfTry=(fn,no=null)=>{try{return fn()}catch(e){return no}};
 const PDF_EOF=new PdfOp('');
 const pdfIsName=(o,n)=>o instanceof PdfName&&(n===undefined||o.name===n);
 // Classi dei byte: 1 spazio, 2 delimitatore, 4 inizio di un numero.
