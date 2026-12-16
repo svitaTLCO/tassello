@@ -5,7 +5,7 @@ import path from 'node:path';
 const dir = process.argv[2]; if (!dir) { console.error('Uso: node ufficio/prove/pdf-pagina.mjs CARTELLA'); process.exit(2); }
 const src = new URL('../src/', import.meta.url), read = n => fs.readFileSync(new URL(n, src), 'utf8');
 const csp = /<meta http-equiv="Content-Security-Policy"[^>]*>/.exec(read('01-head.html'))[0];
-const code = ['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js'].map(read).join('\n');
+const code = ['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js', '14e-pdf-images.js', '14f-pdf-color.js'].map(read).join('\n');
 const page = `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8">${csp}<title>Prova del motore PDF</title>
 <style>body{font:16px system-ui;margin:1.5rem;background:#eee;color:#111}label{margin-right:1rem}canvas{display:block;background:#fff;box-shadow:0 1px 6px #0005;margin:.5rem 0}#esito{white-space:pre-wrap}</style></head><body>
 <h1>Prova del motore PDF</h1>

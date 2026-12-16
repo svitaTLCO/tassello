@@ -2,7 +2,7 @@
 import { load, makePdf, onePage, test, eq, ok, run } from './pdf-base.mjs';
 import { makeCanvas, makePath, rgb } from './contesto-finto.mjs';
 import { makeTtf, box } from './font-finti.mjs';
-const { pdfOpen, pdfRender } = load(['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js']);
+const { pdfOpen, pdfRender } = load(['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js', '14e-pdf-images.js', '14f-pdf-color.js']);
 async function draw(content, res = '', extra = {}, { cat, page } = {}) {
   const o = onePage(content, res, extra, page); if (cat) o[1] = `<</Type/Catalog/Pages 2 0 R${cat}>>`;
   const doc = await pdfOpen(makePdf(o)), sheets = [], cv = makeCanvas(200, 200), c = cv.ctx, r = await pdfRender(doc, doc.pages[0], c, { makePath, makeCanvas: (w, h) => { const v = makeCanvas(w, h); sheets.push(v.ctx); return v; } });

@@ -2,7 +2,7 @@
 import { load, bytes, latin, makePdf, onePage, test, eq, ok, rejects, run } from './pdf-base.mjs';
 import { makeCanvas, makePath, rgb } from './contesto-finto.mjs';
 import { makeTtf, box } from './font-finti.mjs';
-const { pdfOpen, pdfViewport, pdfRender, pdfColorSpace, pdfFunction, PdfLexer, PdfStream, PdfDict } = load(['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js']);
+const { pdfOpen, pdfViewport, pdfRender, pdfColorSpace, pdfFunction, PdfLexer, PdfStream, PdfDict } = load(['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js', '14e-pdf-images.js', '14f-pdf-color.js']);
 
 // Disegna la prima pagina di un PDF su un canvas finto; p(x, y) dà il colore in punti PDF (origine in basso a sinistra, pagina 200 x 200).
 async function draw(content, { res = '', extra = {}, page, opts = {}, limits } = {}) {
@@ -54,7 +54,7 @@ const cs = async (s, extra = {}) => { const doc = await pdfOpen(makePdf(onePage(
 test('Gray e RGB', async () => { eq((await cs('/DeviceGray')).rgb([.5]).map(Math.round), [128, 128, 128]); eq((await cs('/DeviceRGB')).rgb([1, .5, 0]).map(Math.round), [255, 128, 0]); eq((await cs('/DeviceRGB')).rgb([2, -1, 0]), [255, 0, 0]); });
 test('CMYK', async () => { const c = await cs('/DeviceCMYK'); eq(c.n, 4); eq(c.initial, [0, 0, 0, 1]); eq(c.rgb([0, 0, 0, 1]), K); eq(c.rgb([0, 0, 0, 0]), W); eq(c.rgb([1, 1, 1, 1]), K); const y = c.rgb([0, 0, 1, 0]); ok(y[0] > 240 && y[1] > 220 && y[2] < 60); const r = c.rgb([0, 1, 1, 0]); ok(r[0] > 200 && r[1] < 60 && r[2] < 70); });
 test('CalGray, CalRGB, ICCBased', async () => {
-  eq((await cs('[/CalGray<</Gamma 2.2>>]')).rgb([1]), W); eq((await cs('[/CalRGB<<>>]')).rgb([1, 0, 0]), R); eq((await cs('[/ICCBased 5 0 R]', { 5: { d: '/N 4', s: 'x' } })).n, 4); eq((await cs('[/ICCBased 5 0 R]', { 5: { d: '/N 1', s: 'x' } })).rgb([0]), K);
+  eq((await cs('[/CalGray<</Gamma 2.2>>]')).rgb([1]), W); eq((await cs('[/CalRGB<</WhitePoint[.9505 1 1.089]/Gamma[2.2 2.2 2.2]/Matrix[.4124 .2126 .0193 .3576 .7152 .1192 .1805 .0722 .9505]>>]')).rgb([1, 0, 0]), R); eq((await cs('[/ICCBased 5 0 R]', { 5: { d: '/N 4', s: 'x' } })).n, 4); eq((await cs('[/ICCBased 5 0 R]', { 5: { d: '/N 1', s: 'x' } })).rgb([0]), K);
   const lab = await cs('[/ICCBased 5 0 R]', { 5: { d: '/N 3/Alternate[/Lab<</WhitePoint[.9642 1 .8249]>>]', s: 'x' } }); ok(lab.rgb([100, 0, 0]).every(v => v > 250));
 });
 test('Lab', async () => { const c = await cs('[/Lab<</WhitePoint[.9642 1 .8249]/Range[-128 127 -128 127]>>]'); ok(c.rgb([100, 0, 0]).every(v => v > 250)); eq(c.rgb([0, 0, 0]).map(Math.round), K); const r = c.rgb([54, 81, 70]); ok(r[0] > 245 && r[1] < 30 && r[2] < 30, String(r)); });

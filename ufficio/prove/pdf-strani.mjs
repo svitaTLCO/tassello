@@ -7,12 +7,12 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { load, test, eq, ok, run } from './pdf-base.mjs';
 import { makeCanvas, makePath, rgb } from './contesto-finto.mjs';
-const M = load(['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js']);
+const M = load(['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js', '14e-pdf-images.js', '14f-pdf-color.js']);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdf-strani-')); process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 execFileSync(process.execPath, [fileURLToPath(new URL('pdf-strani/genera.mjs', import.meta.url)), dir]);
 const { tolleranza, casi } = JSON.parse(fs.readFileSync(path.join(dir, 'elenco.json'), 'utf8'));
 // Questi avvisi dicono che il file è stato riparato senza perdere niente: non contano come perdita.
-const NOTE = /^(file-riparato|font-sostituito|annotazioni)$/;
+const NOTE = /^(file-riparato|font-sostituito|annotazioni|profilo-illeggibile)$/;
 // Qui il motore avvisa e lo studio no: una lettera senza testo noto e un pezzo di pagina mancante si dicono sempre.
 const DICE = { 'cid-mappa-corta.pdf': 'testo-non-leggibile', 'contenuti-spezzati.pdf': 'contenuto-mancante' };
 for (const k of casi) {

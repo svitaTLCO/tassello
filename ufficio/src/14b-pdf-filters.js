@@ -127,7 +127,7 @@ const PDF_QNEXT=(()=>{const up=new Uint8Array(94),down=new Uint8Array(94);for(le
 class PdfArith{
  constructor(b,p,end){this.b=b;this.p=p;this.end=end;this.dry=0;this.c=(p<end?b[p]:255)<<16;this.ct=0;this.load();this.c<<=7;this.ct-=7;this.a=0x8000}
  at(i){return i<this.end?this.b[i]:255}
- load(){if(this.at(this.p)===255){if(this.at(this.p+1)>143){this.c+=0xFF00;this.ct=8;if(++this.dry>4000)throw Error('JBIG2 finito')}else{this.p++;this.c+=this.at(this.p)<<9;this.ct=7}}else{this.p++;this.c+=this.at(this.p)<<8;this.ct=8}}
+ load(){if(this.at(this.p)===255){if(this.at(this.p+1)>143){this.c+=0xFF00;this.ct=8;if(++this.dry>4000&&!this.quiet)throw Error('JBIG2 finito')}else{this.p++;this.c+=this.at(this.p)<<9;this.ct=7}}else{this.p++;this.c+=this.at(this.p)<<8;this.ct=8}}
  bit(cx,i){const s=cx[i],q=PDF_QE[s>>1];let d=s&1;this.a-=q;
   if((this.c>>>16)<q){if(this.a<q)cx[i]=PDF_QNEXT.up[s];else{d^=1;cx[i]=PDF_QNEXT.down[s]}this.a=q}
   else{this.c-=q<<16;if(this.a&0x8000)return d;if(this.a<q){d^=1;cx[i]=PDF_QNEXT.down[s]}else cx[i]=PDF_QNEXT.up[s]}
@@ -148,7 +148,7 @@ class PdfBits{constructor(b,p,end){this.b=b;this.p=p*8;this.end=end*8}
  align(){this.p=this.p+7&~7;return this.p>>3}
  code(m){let k=1;for(let i=0;i<40;i++){k=k*2+this.bit();const l=m.get(k);if(l)return l}throw Error('JBIG2 codice')}
  value(m){const l=this.code(m);if(l[0]===null)return null;const v=this.bits(l[2]);return l[3]===-1?l[0]-v:l[0]+v}}
-const pdfMap=(w,h)=>{if(!(w>=0&&h>=0&&w*h<=PDF_LIMITS.image))throw Object.assign(Error('JBIG2 troppo grande'),{big:true});return {w,h,d:new Uint8Array(w*h)}};
+const pdfMap=(w,h,limit=PDF_LIMITS.image)=>{if(!(w>=0&&h>=0&&w*h<=limit))throw Object.assign(Error('JBIG2 troppo grande'),{big:true});return {w,h,d:new Uint8Array(w*h)}};
 const pdfLog2=n=>{let k=0;while(2**k<n)k++;return k};
 // I vicini di ogni modello, per righe: primo bit, riga, colonna che entra. I punti adattivi sono bit scelti dal file.
 const PDF_JB_GEN=[{rows:[[4,1,3],[11,2,2]],size:16,at:[4,10,11,15],def:'3,-1,-3,-1,2,-2,-2,-2',typ:0x9B25},{rows:[[3,1,3],[9,2,2]],size:13,at:[3],def:'3,-1',typ:0x795},{rows:[[2,1,2],[7,2,1]],size:10,at:[2],def:'2,-1',typ:0xE5},{rows:[[4,1,2]],size:10,at:[4],def:'2,-1',typ:0x195}];
@@ -162,7 +162,7 @@ class PdfJbig2{
    if(s.type===51)return;try{this.segment(s)}catch(e){if(e.big){this.warn('immagine-troppo-grande');return}this.warn('immagine-incompleta')}p+=len}}
  // Il lavoro di un'immagine ha un tetto: pochi byte possono chiedere miliardi di punti.
  cost(n){if((this.left-=n)<0)throw Error('JBIG2 troppo lavoro')}
- map(w,h){const m=pdfMap(w,h);this.cost(m.d.length);return m}
+ map(w,h){const m=pdfMap(w,h,this.limit);this.cost(m.d.length);return m}
  put(p,m,x,y,op){this.cost(m.d.length+16);pdfStamp(p,m,x,y,op)}
  u32(s){const b=s.b,p=s.p;s.p+=4;return (b[p]<<24|b[p+1]<<16|b[p+2]<<8|b[p+3])>>>0}
  u16(s){s.p+=2;return s.b[s.p-2]<<8|s.b[s.p-1]}
@@ -235,5 +235,5 @@ class PdfJbig2{
 // Posa m su p: 0 unisce, 1 interseca, 2 differenza, 3 uguaglianza, 4 sostituisce.
 function pdfStamp(p,m,x,y,op){const x0=Math.max(0,-x),x1=Math.min(m.w,p.w-x),y1=Math.min(m.h,p.h-y);for(let j=Math.max(0,-y);j<y1;j++){let a=j*m.w+x0,b=(y+j)*p.w+x+x0;for(let i=x0;i<x1;i++,a++,b++){const v=m.d[a];if(op===0)p.d[b]|=v;else if(op===1)p.d[b]&=v;else if(op===2)p.d[b]^=v;else if(op===3)p.d[b]=p.d[b]^v^1;else p.d[b]=v}}}
 // Restituisce {w,h,bytes} a un bit per punto, con 0 = nero come vuole il PDF; null se non c'è una pagina.
-function pdfJbig2(bytes,globals,height,warn=()=>{}){const j=new PdfJbig2(height||0,warn);for(const b of [globals,bytes])if(b?.length)try{j.read(b)}catch(e){warn('immagine-incompleta')}
+function pdfJbig2(bytes,globals,height,warn=()=>{},limit=PDF_LIMITS.image){const j=new PdfJbig2(height||0,warn);j.limit=limit;for(const b of [globals,bytes])if(b?.length)try{j.read(b)}catch(e){warn('immagine-incompleta')}
  const p=j.page;if(!p||!p.w||!p.h)return null;const n=(p.w+7)>>3,out=new Uint8Array(n*p.h).fill(255);for(let y=0,i=0;y<p.h;y++)for(let x=0;x<p.w;x++,i++)if(p.d[i])out[y*n+(x>>3)]&=~(128>>(x&7));return {w:p.w,h:p.h,bytes:out}}
