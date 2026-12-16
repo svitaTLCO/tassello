@@ -38,18 +38,19 @@ const PDF_INF=(()=>{const mk=(base,ex)=>{const o=[];let v=base;for(const e of ex
  const len=mk(3,[0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5]);len.push([258,0]);
  const dist=mk(1,[0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13]);
  return {len,dist,order:[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]}})();
-// Codici canonici: quanti per lunghezza e i simboli in ordine.
-function pdfHuff(lens){const count=new Uint16Array(16),offs=new Uint16Array(16),sym=new Uint16Array(lens.length);for(const l of lens)count[l]++;count[0]=0;for(let i=1;i<16;i++)offs[i]=offs[i-1]+count[i-1];lens.forEach((l,i)=>{if(l)sym[offs[l]++]=i});return {count,sym}}
-function pdfInflate(b,limit=PDF_LIMITS.stream){let p=(b[0]&15)===8&&(b[0]*256+b[1])%31===0?2:0,acc=0,n=0,ok=false;const out=new PdfSink(limit,b.length*4);
- const bits=k=>{while(n<k){if(p>=b.length)throw 0;acc|=b[p++]<<n;n+=8}const v=acc&((1<<k)-1);acc>>>=k;n-=k;return v};
- const code=h=>{let c=0,first=0,at=0;for(let l=1;l<16;l++){c|=bits(1);const k=h.count[l];if(c-k<first)return h.sym[at+c-first];at+=k;first=first+k<<1;c<<=1}throw 0};
+// Codici canonici: quanti per lunghezza e i simboli in ordine; fast dà subito simbolo e lunghezza per i codici fino a 10 bit (0 = più lungo o assente).
+function pdfHuff(lens){const count=new Uint16Array(16),offs=new Uint16Array(16),sym=new Uint16Array(lens.length),fast=new Uint16Array(1024);for(const l of lens)count[l]++;count[0]=0;for(let i=1;i<16;i++)offs[i]=offs[i-1]+count[i-1];lens.forEach((l,i)=>{if(l)sym[offs[l]++]=i});
+ for(let l=1,c=0,at=0;l<=10;l++,c<<=1)for(let i=0;i<count[l];i++,c++,at++){if(c>=1<<l)break;let q=0;for(let k=0;k<l;k++)if(c>>k&1)q|=1<<l-1-k;for(;q<1024;q+=1<<l)if(!fast[q])fast[q]=sym[at]<<4|l}return {count,sym,fast}}
+function pdfInflate(b,limit=PDF_LIMITS.stream){let p=(b[0]&15)===8&&(b[0]*256+b[1])%31===0?2:0,acc=0,n=0,ok=false;const out=new PdfSink(limit,b.length*4),size=b.length;
+ const fill=()=>{while(n<=24&&p<size){acc|=b[p++]<<n;n+=8}},bits=k=>{if(n<k){fill();if(n<k)throw 0}const v=acc&((1<<k)-1);acc>>>=k;n-=k;return v};
+ const code=h=>{if(n<15)fill();const e=h.fast[acc&1023];if(e){const l=e&15;if(l>n)throw 0;acc>>>=l;n-=l;return e>>4}let c=0,first=0,at=0;for(let l=1;l<16;l++){c|=bits(1);const k=h.count[l];if(c-k<first)return h.sym[at+c-first];at+=k;first=first+k<<1;c<<=1}throw 0};
  try{for(let last=0;!last&&!out.full;){last=bits(1);const type=bits(2);
-  if(type===0){acc=n=0;if(p+4>b.length)throw 0;const l=b[p]|b[p+1]<<8;if((l^(b[p+2]|b[p+3]<<8))!==65535)throw 0;p+=4;out.add(b.subarray(p,p+l));if(p+l>b.length)throw 0;p+=l;continue}
+  if(type===0){p-=n>>3;acc=n=0;if(p+4>b.length)throw 0;const l=b[p]|b[p+1]<<8;if((l^(b[p+2]|b[p+3]<<8))!==65535)throw 0;p+=4;out.add(b.subarray(p,p+l));if(p+l>b.length)throw 0;p+=l;continue}
   if(type===3)throw 0;let L,D;
   if(type===1){const a=new Uint8Array(288).fill(8);a.fill(9,144,256);a.fill(7,256,280);L=pdfHuff(a);D=pdfHuff(new Uint8Array(30).fill(5))}
   else{const nl=bits(5)+257,nd=bits(5)+1,nc=bits(4)+4,cl=new Uint8Array(19);for(let i=0;i<nc;i++)cl[PDF_INF.order[i]]=bits(3);const H=pdfHuff(cl),a=new Uint8Array(nl+nd);
    for(let i=0;i<a.length;){const s=code(H);if(s<16)a[i++]=s;else{const v=s===16?(i?a[i-1]:0):0,r=s===16?3+bits(2):s===17?3+bits(3):11+bits(7);a.fill(v,i,i+=r)}}L=pdfHuff(a.subarray(0,nl));D=pdfHuff(a.subarray(nl))}
-  while(!out.full){const s=code(L);if(s<256){out.put(s);continue}if(s===256)break;const le=PDF_INF.len[s-257];if(!le)throw 0;const l=le[0]+bits(le[1]),de=PDF_INF.dist[code(D)];if(!de)throw 0;const d=de[0]+bits(de[1]);if(d>out.n)throw 0;
+  while(!out.full){let s=code(L);if(s<256){if(out.n<out.a.length&&out.n<limit)out.a[out.n++]=s;else out.put(s);continue}if(s===256)break;const le=PDF_INF.len[s-257];if(!le)throw 0;const l=le[0]+bits(le[1]),de=PDF_INF.dist[code(D)];if(!de)throw 0;const d=de[0]+bits(de[1]);if(d>out.n)throw 0;
    if(!out.room(l))break;for(let i=0,a=out.a;i<l;i++,out.n++)a[out.n]=a[out.n-d]}}
   ok=!out.full;
   // Dati rovinati possono sembrare finiti per caso: resta molto da leggere e il checksum non torna.
@@ -82,9 +83,13 @@ function pdfPredictor(b,{Predictor:kind,Colors:col,BitsPerComponent:bpc,Columns:
    else{const left=new Uint8Array(col),m=(1<<bpc)-1;let bit=0;for(let x=0;x<w&&r+(bit>>3)<e;x++)for(let c=0;c<col;c++,bit+=bpc){const at=r+(bit>>3),sh=8-bpc-(bit&7);if(at>=e)break;left[c]=left[c]+(o[at]>>sh&m)&m;o[at]=o[at]&~(m<<sh)|left[c]<<sh}}}return o}
  if(kind<10)return b;const rows=Math.ceil(b.length/(row+1)),o=new Uint8Array(rows*row);let end=0;
  for(let y=0;y<rows;y++){const s=y*(row+1),t=b[s],d=y*row,n=Math.min(row,b.length-s-1);end=d+n;
-  for(let i=0;i<n;i++){const v=b[s+1+i],a=i>=bpp?o[d+i-bpp]:0,u=y?o[d+i-row]:0;
-   if(t===1)o[d+i]=v+a;else if(t===2)o[d+i]=v+u;else if(t===3)o[d+i]=v+(a+u>>1);
-   else if(t===4){const c=y&&i>=bpp?o[d+i-row-bpp]:0,q=a+u-c,x=Math.abs(q-a),yy=Math.abs(q-u),z=Math.abs(q-c);o[d+i]=v+(x<=yy&&x<=z?a:yy<=z?u:c)}else o[d+i]=v}}
+  const z=s+1,m=Math.min(bpp,n),up=d-row;
+  if(t===1){for(let i=0;i<m;i++)o[d+i]=b[z+i];for(let i=m;i<n;i++)o[d+i]=b[z+i]+o[d+i-bpp]}
+  else if(t===2&&y)for(let i=0;i<n;i++)o[d+i]=b[z+i]+o[up+i];
+  else if(t===3){for(let i=0;i<m;i++)o[d+i]=b[z+i]+(y?o[up+i]>>1:0);if(y)for(let i=m;i<n;i++)o[d+i]=b[z+i]+(o[d+i-bpp]+o[up+i]>>1);else for(let i=m;i<n;i++)o[d+i]=b[z+i]+(o[d+i-bpp]>>1)}
+  else if(t===4&&y){for(let i=0;i<m;i++)o[d+i]=b[z+i]+o[up+i];for(let i=m;i<n;i++){const a=o[d+i-bpp],u=o[up+i],c=o[up+i-bpp];let x=u-c,q=a-c,w=x+q;if(x<0)x=-x;if(q<0)q=-q;if(w<0)w=-w;o[d+i]=b[z+i]+(x<=q&&x<=w?a:q<=w?u:c)}}
+  else if(t===4){for(let i=0;i<m;i++)o[d+i]=b[z+i];for(let i=m;i<n;i++)o[d+i]=b[z+i]+o[d+i-bpp]}
+  else if(n>0)o.set(b.subarray(z,z+n),d)}
  return o.subarray(0,Math.max(0,end))}
 // CCITT, gruppi 3 e 4. I codici della norma T.4 sono in base 36, con un 1 davanti che ne segna la lunghezza: bianchi, neri, comuni.
 const PDF_FAX=(()=>{const [W,B,X]=['8l 1z n o r s u v 1f 1g 13 14 20 1v 38 39 2y 2z 4n 3w 3s 47 3n 3o 4o 4r 43 4k 48 76 77 7u 7v 7m 7n 7o 7p 7q 7r 88 89 8a 8b 8c 8d 78 79 7e 7f 9e 9f 9g 9h 84 85 9k 9l 9m 9n 96 97 8i 8j 8k 1n 1e 2f 53 8m 8n 9w 9x a0 9z jw jx k2 k3 k4 k5 k6 k7 k8 k9 ka kb ig ih ii 2g ij','tz a 7 6 b j i z 1x 1w 3o 3p 3r 78 7b ew t3 t4 so 1nr 1ns 1nw 1mf 1m0 1lj 1lk 3be 3bf 3bg 3bh 38o 38p 38q 38r 3bm 3bn 3bo 3bp 3bq 3br 38s 38t 3bu 3bv 384 385 386 387 38k 38l 382 383 36s 37b 37c 36v 36w 388 389 36z 370 38a 38m 38n sv 3bc 3bd 38b 377 378 379 6ek 6el 6dm 6dn 6do 6dp 6eq 6er 6es 6et 6eu 6ev 6du 6dv 6dw 6dx 6e2 6e3 6ec 6ed','1l4 1l8 1l9 36a 36b 36c 36d 36e 36f 36k 36l 36m 36n'].map(s=>s.split(' ').map(c=>parseInt(c,36)));
