@@ -57,7 +57,7 @@ async function pdfImage(doc,st,res,{makeCanvas=pdfCanvas,ink=[0,0,0],pause=null,
   if(cs.n<r.n){const n=cs.n,o=new Uint8ClampedArray(w*h*n);for(let i=0,p=0;p<o.length;i+=r.n)for(let k=0;k<n;k++)o[p++]=b[i+k];b=o}
   if((inside===1||inside===2)&&r.alpha){own=r.alpha;if(inside===2)for(let i=0,p=0;i<own.length;i++)for(let k=0;k<cs.n;k++,p++)b[p]=own[i]?b[p]*255/own[i]:0}}
  if(image?.kind==='ccitt'){const o={};for(const k of ['K','Columns','Rows','BlackIs1','EncodedByteAlign'])if(parm(k)!=null)o[k]=parm(k);row=(Math.max(1,o.Columns||1728)+7)>>3;b=pdfCcitt(b,o,h,warn,lim.stream);bpc=1}
- if(image?.kind==='jbig2'){const g=await doc.get(parm('JBIG2Globals')),r=pdfJbig2(b,g instanceof PdfStream?await doc.stream(g):null,h,warn,lim.image);if(!r){warn('immagine-illeggibile');return null}b=r.bytes;row=(r.w+7)>>3;bpc=1}
+ if(image?.kind==='jbig2'){const g=await doc.get(parm('JBIG2Globals')),r=await pdfJbig2(b,g instanceof PdfStream?await doc.stream(g):null,h,warn,lim.image,pause);if(!r){warn('immagine-illeggibile');return null}b=r.bytes;row=(r.w+7)>>3;bpc=1}
  if(image?.kind==='jpeg'){const tr=parm('ColorTransform')??undefined,j=pdfJpegFix(b,tr),turned=dec.length&&dec.every((v,i)=>v===(i&1?0:1));if(j&&j.w*j.h>lim.image){warn('immagine-troppo-grande');return null}
   // Grigi e RGB li apre il browser, che è più veloce; la quadricromia, i 12 bit e ciò che il browser rifiuta li apre il decodificatore nostro.
   if(j&&(j.n===1||j.n===3)&&j.h&&typeof createImageBitmap==='function'){const big=Math.sqrt(j.w*j.h/lim.raster),less=big>1?{resizeWidth:Math.max(1,Math.floor(j.w/big)),resizeHeight:Math.max(1,Math.floor(j.h/big)),resizeQuality:'high'}:{};
@@ -108,6 +108,8 @@ function pdfJpegFix(b,transform){let p=0;while(p+3<b.length&&!(b[p]===255&&b[p+1
 // c è il canvas su cui si disegna adesso e (ox,oy) la sua posizione nella pagina: cambiano dentro gruppi e maschere.
 const PDF_STOP={stop:true};
 const pdfCanvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+// Cede il passo al browser. setTimeout aspetterebbe almeno 4 ms ogni volta; un messaggio no.
+const pdfYield=()=>globalThis.scheduler?.yield?scheduler.yield():typeof MessageChannel==='function'?new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();r()};c.port2.postMessage(0)}):new Promise(r=>setTimeout(r,0));
 class PdfPainter{
  constructor(doc,ctx,o){Object.assign(this,o);this.doc=doc;this.c=ctx;this.ox=0;this.oy=0;this.stack=[];this.floor=0;this.extra=0;this.active=new Set();this.texts=[];this.count=0;this.unit=0;this.inText=false;this.knock=this.piece=null;this.union=null;this.turn=performance.now();this.res=null;this.mono=false;this.off=0;this.marks=[];this.compat=0;this.soft=null;this.base=null;this.clearPath()}
  start(m,box){this.base=m;const ink=()=>({cs:PDF_GRAY,css:'rgb(0,0,0)',pattern:null,none:false});this.view=m;this.s={m,box,fill:ink(),stroke:ink(),ca:1,CA:1,bm:'source-over',smask:null,lw:1,cap:0,join:0,miter:10,dash:[],phase:0,font:null,size:0,tc:0,tw:0,tz:1,tl:0,ts:0,tr:0};this.tm=this.lm=[1,0,0,1,0,0]}
@@ -140,7 +142,7 @@ class PdfPainter{
  async inside(key,fn){if(this.active.has(key)||this.active.size>=this.doc.limits.forms){this.warn('annidamento');return}this.active.add(key);this.save();const deep=this.extra,keep=[this.floor,this.extra,this.path,this.hair,this.pb,this.clipRule,this.cx,this.cy,this.tm,this.lm,this.res,this.mono,this.marks,this.off,this.tclip,this.base];
   this.floor=this.stack.length;this.extra=0;this.marks=[];this.tclip=null;this.clearPath();
   try{return await fn()}finally{this.extra=0;while(this.stack.length>this.floor)this.restore();[this.floor,this.extra,this.path,this.hair,this.pb,this.clipRule,this.cx,this.cy,this.tm,this.lm,this.res,this.mono,this.marks,this.off,this.tclip,this.base]=keep;this.active.delete(key);this.restore()}}
- async pause(){if(this.signal?.aborted)throw pdfError('interrotto','Disegno interrotto');if(performance.now()-this.turn<this.yieldMs)return;await new Promise(r=>setTimeout(r,0));this.turn=performance.now();if(this.signal?.aborted)throw pdfError('interrotto','Disegno interrotto')}
+ async pause(){if(this.signal?.aborted)throw pdfError('interrotto','Disegno interrotto');if(performance.now()-this.turn<this.yieldMs)return;await pdfYield();this.turn=performance.now();if(this.signal?.aborted)throw pdfError('interrotto','Disegno interrotto')}
  // Legge ed esegue un contenuto. Un errore costa un comando, non la pagina; troppi errori di fila fermano la lettura.
  async run(bytes,res){const lx=new PdfLexer(bytes);let args=[],bad=0,words=0;this.res=res;this.lx=lx;const had=this.defaults;this.defaults=await this.usual(res);try{return await this.steps(lx,args,bad,words)}finally{this.defaults=had}}
  // DefaultGray, DefaultRGB e DefaultCMYK delle risorse sostituiscono i colori del dispositivo.
@@ -262,10 +264,12 @@ class PdfPainter{
    if(await doc.key(g,'K')===true){const below=alone||!c?null:{cv:this.c.canvas,x:this.ox,y:this.oy};return this.layered(s.box,s.ca,()=>{this.knock={below};return go()},true)}
    if(s.ca===1&&s.bm==='source-over'&&!s.smask&&!this.knock){if(alone&&await this.blends(res))return this.group(s.box,go,1,'source-over');return go()}return this.layered(s.box,s.ca,go,false,!alone&&!this.knock&&await this.blends(res))})}
  // Annotazioni e campi dei moduli: si disegna l'aspetto scritto nel PDF, portato dentro il loro rettangolo.
- async notes(list,box){const doc=this.doc,had=this.texts.length;for(const a of list){if(!(a instanceof PdfDict))continue;const kind=(await doc.key(a,'Subtype'))?.name,flags=Number(await doc.key(a,'F'))||0;if(kind==='Popup'||flags&34||a.has('OC')&&await this.unseen(await doc.key(a,'OC')))continue;
+ async notes(list,box,turn=0){const doc=this.doc,had=this.texts.length;for(const a of list){if(!(a instanceof PdfDict))continue;const kind=(await doc.key(a,'Subtype'))?.name,flags=Number(await doc.key(a,'F'))||0;if(kind==='Popup'||flags&34||a.has('OC')&&await this.unseen(await doc.key(a,'OC')))continue;
    let n=await doc.key(await doc.key(a,'AP'),'N');if(n instanceof PdfDict){const st=await doc.key(a,'AS');if(st instanceof PdfName&&!n.has(st.name))continue;n=st instanceof PdfName?await doc.get(n.get(st.name)):null}if(!(n instanceof PdfStream)){if(kind!=='Link')this.warn('annotazioni',kind);continue}
    const r=await doc.box(a.get('Rect')),b=await doc.box(await doc.key(n,'BBox'));if(!r||!b)continue;const q=pdfBounds(pdfMatrix(await doc.list(await doc.key(n,'Matrix')))||[1,0,0,1,0,0],b),sx=(r[2]-r[0])/(q[2]-q[0]),sy=(r[3]-r[1])/(q[3]-q[1]);if(!Number.isFinite(sx*sy))continue;
-   this.flush();this.extra=0;while(this.stack.length>this.floor)this.restore();this.start(pdfMul([sx,0,0,sy,r[0]-q[0]*sx,r[1]-q[1]*sy],this.view0),box);this.off=0;this.marks=[];this.inText=false;this.clearPath();try{await this.form(n)}catch(e){if(e===PDF_STOP||e.code==='interrotto')throw e;this.warn('operatore-non-riuscito','annotazione')}}this.texts.length=had}
+   this.flush();this.extra=0;while(this.stack.length>this.floor)this.restore();let at=pdfMul([sx,0,0,sy,r[0]-q[0]*sx,r[1]-q[1]*sy],this.view0);
+   // NoRotate: resta dritta anche se la pagina è girata, appesa all'angolo in alto a sinistra.
+   if(flags&16&&turn){const c=[1,0,-1,0][turn/90],s=[0,1,0,-1][turn/90],x=r[0],y=r[3];at=pdfMul(pdfMul([sx,0,0,sy,r[0]-q[0]*sx,r[1]-q[1]*sy],[c,s,-s,c,x-c*x+s*y,y-s*x-c*y]),this.view0)}this.start(at,box);this.off=0;this.marks=[];this.inText=false;this.clearPath();try{await this.form(n)}catch(e){if(e===PDF_STOP||e.code==='interrotto')throw e;this.warn('operatore-non-riuscito','annotazione')}}this.texts.length=had}
  // Un gruppo isolato costa un foglio: serve solo se dentro qualcosa si fonde con ciò che c'è sotto.
  // safe sono le fusioni che danno lo stesso risultato sul bianco e sul vuoto. Si guarda anche nei form richiamati.
  async blends(res,safe=/^(Normal|Compatible)$/,seen=new Set()){const doc=this.doc,d=await doc.key(res,'ExtGState'),x=await doc.key(res,'XObject');if(seen.has(res)||seen.size>200)return false;seen.add(res);
@@ -277,10 +281,12 @@ class PdfPainter{
   if(d.has('BM')){const v=await doc.get(d.get('BM')),n=(Array.isArray(v)?await doc.list(v):[v]).map(x=>PDF_BLEND[x?.name]).find(Boolean);if(!n)this.warn('fusione-sconosciuta');s.bm=n||'source-over'}
   if(d.has('SMask')){const v=await doc.get(d.get('SMask'));s.smask=v instanceof PdfDict?await this.softMask(v):null}}
  // Una maschera diventa un foglio con la sola opacità, preso dalla luminosità o dall'alfa di un form.
- async softMask(d){const doc=this.doc,g=await doc.key(d,'G'),b=this.whole(this.s.box);if(!(g instanceof PdfStream)||!b)return null;const lum=!pdfIsName(await doc.key(d,'S'),'Alpha'),cv=this.makeCanvas(b.w,b.h),c=cv.getContext('2d',{willReadFrequently:true}),tr=d.has('TR')?await pdfFunction(doc,d.get('TR')):null;
+ async softMask(d){const doc=this.doc,g=await doc.key(d,'G'),b=this.whole(this.s.box);if(!(g instanceof PdfStream)||!b)return null;const old=this.lastMask,key=[...this.s.m,b.x,b.y,b.w,b.h].join();if(old&&old.d===d&&old.key===key)return old.mask;const lum=!pdfIsName(await doc.key(d,'S'),'Alpha'),cv=this.makeCanvas(b.w,b.h),c=cv.getContext('2d',{willReadFrequently:true}),tr=d.has('TR')?await pdfFunction(doc,d.get('TR')):null;
   if(lum){const bc=(await doc.list(d.get('BC'))).map(Number),gr=await doc.key(g,'Group'),cs=gr instanceof PdfDict&&gr.has('CS')?await pdfColorSpace(doc,gr.get('CS'),await doc.key(g,'Resources')):pdfByCount(bc.length);c.fillStyle=pdfCss(cs&&bc.length>=cs.n&&bc.length?cs.rgb(bc):[0,0,0]);c.fillRect(0,0,b.w,b.h)}
-  await this.child(c,b.x,b.y,this.s.m,[b.x,b.y,b.x+b.w,b.y+b.h],p=>p.form(g));const im=c.getImageData(0,0,b.w,b.h),q=im.data,t=tr?Uint8ClampedArray.from({length:256},(_,i)=>tr([i/255])[0]*255):null;
-  for(let i=0;i<q.length;i+=4){const v=lum?Math.round(q[i]*.3+q[i+1]*.59+q[i+2]*.11):q[i+3];q[i+3]=t?t[v]:v}c.putImageData(im,0,0);return {cv,x:b.x,y:b.y}}
+  await this.child(c,b.x,b.y,this.s.m,[b.x,b.y,b.x+b.w,b.y+b.h],p=>{
+   // Fogli tenuti in memoria e non sulla scheda grafica: rileggerli costa molto meno.
+   p.makeCanvas=(w,h)=>{const c=this.makeCanvas(w,h);c.getContext('2d',{willReadFrequently:true});return c};return p.form(g)});await this.pause();const im=c.getImageData(0,0,b.w,b.h),q=im.data,t=tr?Uint8ClampedArray.from({length:256},(_,i)=>tr([i/255])[0]*255):null;
+  for(let i=0;i<q.length;i+=4){const v=lum?Math.round(q[i]*.3+q[i+1]*.59+q[i+2]*.11):q[i+3];q[i+3]=t?t[v]:v}c.putImageData(im,0,0);const mask={cv,x:b.x,y:b.y};this.lastMask={d,key,mask};return mask}
 
  // Livelli (contenuti facoltativi): quelli spenti all'apertura non si disegnano.
  async mark(o){const d=o instanceof PdfName?await this.doc.key(await this.doc.key(this.res,'Properties'),o.name):o,off=d instanceof PdfDict&&await this.unseen(d);this.marks.push(off);if(off)this.off++}
@@ -347,7 +353,7 @@ async function pdfRender(doc,page,ctx,{scale=1,signal=null,makePath=()=>new Path
   // I contenuti sono uno o più flussi: insieme fanno un testo solo, e un comando può cominciare in uno e finire nell'altro.
   const c=await doc.get(page.dict.get('Contents')),sink=new PdfSink(Math.min(doc.limits.stream,64e6));for(const x of Array.isArray(c)?c:[c]){const st=await doc.get(x);if(st instanceof PdfStream)sink.add(await doc.stream(st));else if(x!=null)doc.warn('contenuto-mancante');sink.put(10)}if(sink.full)doc.warn('flusso-troppo-grande');
   // La pagina è un gruppo isolato: le fusioni non devono vedere il foglio bianco.
-  const go=async()=>{try{await p.run(sink.bytes(),page.resources)}catch(e){if(e!==PDF_STOP)throw e}if(annots)await p.notes(await doc.list(page.dict.get('Annots')),[0,0,w,h])};await (await p.blends(page.resources,/^(Normal|Compatible|Multiply|Darken)$/)?p.group(p.s.box,go,1,'source-over'):go())}
+  const go=async()=>{try{await p.run(sink.bytes(),page.resources)}catch(e){if(e!==PDF_STOP)throw e}if(annots)await p.notes(await doc.list(page.dict.get('Annots')),[0,0,w,h],page.rotate)};await (await p.blends(page.resources,/^(Normal|Compatible|Multiply|Darken)$/)?p.group(p.s.box,go,1,'source-over'):go())}
  catch(e){if(e!==PDF_STOP)throw e}
  finally{p.extra=0;p.floor=0;p.flush();while(p.stack.length)p.restore();ctx.restore();doc.page=null;free()}
  return {warnings:doc.warnings.filter(x=>x.page===n),texts:p.texts}}

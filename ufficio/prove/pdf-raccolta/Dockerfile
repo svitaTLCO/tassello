@@ -1,0 +1,4 @@
+# Programmi veri per creare e leggere PDF, solo per le prove: docker build -t pdf-raccolta ufficio/prove/pdf-raccolta
+FROM debian:trixie
+RUN apt-get update && for p in libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-draw texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-xetex texlive-luatex texlive-pictures lmodern ghostscript poppler-utils mupdf-tools qpdf libopenjp2-tools libjpeg-turbo-progs imagemagick libtiff-tools python3-pil python3-pip python3-reportlab python3-numpy python3-cairo python3-fitz inkscape jbig2 jbig2dec img2pdf ocrmypdf fonts-noto-cjk fonts-dejavu librsvg2-bin liblcms2-utils tesseract-ocr-ita; do DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $p >/dev/null 2>&1 || echo "MANCA $p"; done
+RUN pip install --break-system-packages pypdfium2 pikepdf

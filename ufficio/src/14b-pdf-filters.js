@@ -151,15 +151,15 @@ class PdfBits{constructor(b,p,end){this.b=b;this.p=p*8;this.end=end*8}
 const pdfMap=(w,h,limit=PDF_LIMITS.image)=>{if(!(w>=0&&h>=0&&w*h<=limit))throw Object.assign(Error('JBIG2 troppo grande'),{big:true});return {w,h,d:new Uint8Array(w*h)}};
 const pdfLog2=n=>{let k=0;while(2**k<n)k++;return k};
 // I vicini di ogni modello, per righe: primo bit, riga, colonna che entra. I punti adattivi sono bit scelti dal file.
-const PDF_JB_GEN=[{rows:[[4,1,3],[11,2,2]],size:16,at:[4,10,11,15],def:'3,-1,-3,-1,2,-2,-2,-2',typ:0x9B25},{rows:[[3,1,3],[9,2,2]],size:13,at:[3],def:'3,-1',typ:0x795},{rows:[[2,1,2],[7,2,1]],size:10,at:[2],def:'2,-1',typ:0xE5},{rows:[[4,1,2]],size:10,at:[4],def:'2,-1',typ:0x195}];
+const PDF_JB_GEN=[{rows:[[4,1,3],[11,2,2]],size:16,at:[4,10,11,15],def:'3,-1,-3,-1,2,-2,-2,-2',typ:0x9B25},{rows:[[3,1,3],[9,2,2]],size:13,at:[3],def:'3,-1',typ:0x795},{rows:[[2,1,2],[7,2,1]],size:10,at:[2],def:'2,-1',typ:0xE5},{rows:[[4,1,2]],size:10,at:[4],def:'2,-1',typ:0x195},{rows:[[4,1,1]],size:16,at:[1,2,3,6,7,8,9,10,11,12,13,14],def:'',typ:0x9B25}];
 
 class PdfJbig2{
- constructor(hint,warn){this.hint=hint;this.warn=warn;this.left=25e7;this.segs=new Map();this.page=null}
- read(b){let p=0;const u32=i=>((b[i]<<24|b[i+1]<<16|b[i+2]<<8|b[i+3])>>>0);if(b[0]===0x97&&b[1]===0x4A&&b[2]===0x42)p=b[8]&2?9:13;
+ constructor(hint,warn,pause){this.pause=pause;this.hint=hint;this.warn=warn;this.left=25e7;this.segs=new Map();this.page=null}
+ async read(b){let p=0;const u32=i=>((b[i]<<24|b[i+1]<<16|b[i+2]<<8|b[i+3])>>>0);if(b[0]===0x97&&b[1]===0x4A&&b[2]===0x42)p=b[8]&2?9:13;
   while(p+11<=b.length){const num=u32(p),flags=b[p+4];p+=5;let n=b[p]>>5;if(n===7){n=u32(p)&0x1FFFFFFF;p+=4+((n+8)>>3)}else p++;if(n>b.length)throw Error('JBIG2');const size=num<=256?1:num<=65536?2:4,refs=[];
    for(;n--;p+=size)refs.push(size===1?b[p]:size===2?b[p]<<8|b[p+1]:u32(p));p+=flags&64?4:1;let len=u32(p);p+=4;const s={num,type:flags&63,b,p,refs:refs.map(r=>this.segs.get(r)).filter(Boolean)};
    if(len===0xFFFFFFFF){const mmr=b[p+17]&1,a=mmr?0:255,z=mmr?0:0xAC;let e=p+18;while(e+1<b.length&&!(b[e]===a&&b[e+1]===z))e++;len=e+6-p;s.rows=u32(e+2);s.end=e+2}else s.end=Math.min(b.length,p+len);
-   if(s.type===51)return;try{this.segment(s)}catch(e){if(e.big){this.warn('immagine-troppo-grande');return}this.warn('immagine-incompleta')}p+=len}}
+   if(s.type===51)return;try{if(this.pause)await this.pause();await this.segment(s)}catch(e){if(e.big){this.warn('immagine-troppo-grande');return}this.warn('immagine-incompleta')}p+=len}}
  // Il lavoro di un'immagine ha un tetto: pochi byte possono chiedere miliardi di punti.
  cost(n){if((this.left-=n)<0)throw Error('JBIG2 troppo lavoro')}
  map(w,h){const m=pdfMap(w,h,this.limit);this.cost(m.d.length);return m}
@@ -169,27 +169,31 @@ class PdfJbig2{
  joined(s){for(const r of s.refs)this.cost(r.symbols?.length||0);return s.refs.flatMap(r=>r.symbols||[])}
  near(s,n){const o=[];while(n--)o.push(s.b[s.p++]<<24>>24);return o}
  region(s){const r={w:this.u32(s),h:this.u32(s),x:this.u32(s)|0,y:this.u32(s)|0,op:s.b[s.p++]&7};if(s.rows!==undefined)r.h=Math.min(r.h,s.rows);return r}
- segment(s){const t=s.type;if(t===48){const w=this.u32(s),h=this.u32(s);s.p+=8;const f=s.b[s.p],open=h===0xFFFFFFFF;this.page={...this.map(w,open?this.hint:h),open,fill:f>>2&1};if(this.page.fill)this.page.d.fill(1);return}
+ async segment(s){const t=s.type;if(t===48){const w=this.u32(s),h=this.u32(s);s.p+=8;const f=s.b[s.p],open=h===0xFFFFFFFF;this.page={...this.map(w,open?this.hint:h),open,fill:f>>2&1};if(this.page.fill)this.page.d.fill(1);return}
   if(t===0)return this.symbols(s);if(t===53)return this.table(s);if(t===16)return this.patterns(s);
   const kind=t>=4&&t<=7?'text':t>=20&&t<=23?'halftone':t>=36&&t<=39?'generic':t>=40&&t<=43?'refined':'';if(!kind)return;
   // Una regione interrotta a metà si tiene: quello che è già uscito si vede.
-  const r=this.region(s),m=this.map(r.w,r.h);try{this[kind](s,r,m)}finally{if(t===4||t===20||t===36||t===40)this.segs.set(s.num,{bitmap:m});else this.stamp(m,r)}}
+  const r=this.region(s),m=this.map(r.w,r.h);try{await this[kind](s,r,m)}finally{if(t===4||t===20||t===36||t===40)this.segs.set(s.num,{bitmap:m});else this.stamp(m,r)}}
  stamp(m,r){const p=this.page;if(!p)throw Error('JBIG2 senza pagina');if(p.open&&r.y+m.h>p.h){const n=this.map(p.w,r.y+m.h);if(p.fill)n.d.fill(1);n.d.set(p.d);p.d=n.d;p.h=n.h}this.put(p,m,r.x,r.y,r.op)}
- generic(s,r,m){const f=s.b[s.p++],t=f>>1&3;if(f&1){this.mmr(s.b,s.p,s.end,m);return}const at=this.near(s,t?2:8);this.raster(new PdfArith(s.b,s.p,s.end),new Uint8Array(65536),m,t,at,f&8)}
+ // Le regioni grandi si leggono a fasce, con una pausa in mezzo. Il modello esteso (12 punti adattivi) è raro: si disegna, con avviso.
+ async generic(s,r,m){const f=s.b[s.p++],t=f>>1&3;if(f&1){this.mmr(s.b,s.p,s.end,m);return}const wide=!t&&f&16,at=this.near(s,wide?24:t?2:8);if(wide)this.warn('immagine-incerta');const ar=this.arith(s),cx=new Uint8Array(65536);await this.bands(m,(a,b,l)=>this.raster(ar,cx,m,wide?4:t,at,f&8,null,a,b,l))}
+ // Se i dati finiscono con il loro segno di fine (FF AC), quello che manca in coda è stato tolto apposta: non è un file troncato.
+ arith(s){const a=new PdfArith(s.b,s.p,s.end);a.quiet=s.b[s.end-2]===255&&s.b[s.end-1]===0xAC;return a}
+ async bands(m,fn){const step=Math.max(1,Math.ceil(2e5/(m.w||1)));let ltp=0;for(let y=0;y<m.h;y+=step){ltp=fn(y,Math.min(m.h,y+step),ltp);if(this.pause)await this.pause()}}
  mmr(b,p,end,m){const f=new PdfFax(b,m.w,p,end);let ref=[];for(let y=0;y<m.h;y++){const cur=[];if(!f.row2(ref,cur))throw Error('JBIG2 MMR');pdfFaxPaint(cur,m.w,(a,z)=>m.d.fill(1,y*m.w+a,y*m.w+z));ref=cur}if(f.peek(12)===1)f.p+=24;return f.p+7>>3}
  // Regione generica: il contesto scorre lungo la riga, entra un punto nuovo per ciascuna delle righe sopra.
- raster(ar,cx,m,t,at,typical,skip){const g=PDF_JB_GEN[t],{w,h,d}=m,own=String(at)!==g.def,keep=(1<<g.size)-1&~g.rows.reduce((v,r)=>v|1<<r[0],0),wipe=~g.at.reduce((v,k)=>v|1<<k,0),[r1,r2]=g.rows,s1=r1[0],e1=r1[2],s2=r2?r2[0]:0,e2=r2?r2[2]:0,px=(x,y)=>x>=0&&x<w&&y>=0?d[y*w+x]:0;let ltp=0;
-  for(let y=0;y<h;y++){const o=y*w,u=o-w,v=u-w;if(typical){ltp^=ar.bit(cx,g.typ);if(ltp){if(y)d.copyWithin(o,u,o);continue}}
+ raster(ar,cx,m,t,at,typical,skip,from=0,to=m.h,ltp=0){const g=PDF_JB_GEN[t],{w,h,d}=m,own=String(at)!==g.def,keep=(1<<g.size)-1&~g.rows.reduce((v,r)=>v|1<<r[0],0),wipe=~g.at.reduce((v,k)=>v|1<<k,0),[r1,r2]=g.rows,s1=r1[0],e1=r1[2],s2=r2?r2[0]:0,e2=r2?r2[2]:0,px=(x,y)=>x>=0&&x<w&&y>=0?d[y*w+x]:0;
+  for(let y=from;y<to;y++){const o=y*w,u=o-w,v=u-w;if(typical){ltp^=ar.bit(cx,g.typ);if(ltp){if(y)d.copyWithin(o,u,o);continue}}
    let c=0;for(let i=0;i<e1;i++)c|=px(i,y-1)<<(s1+e1-i);if(r2)for(let i=0;i<e2;i++)c|=px(i,y-2)<<(s2+e2-i);
    for(let x=0;x<w;x++){if(y>0&&x+e1<w)c|=d[u+x+e1]<<s1;if(r2&&y>1&&x+e2<w)c|=d[v+x+e2]<<s2;let k=c;if(own){k&=wipe;for(let i=0;i<g.at.length;i++)k|=px(x+at[2*i],y+at[2*i+1])<<g.at[i]}
-    const p=skip&&skip[o+x]?0:ar.bit(cx,k);d[o+x]=p;c=c<<1&keep|p}}}
+    const p=skip&&skip[o+x]?0:ar.bit(cx,k);d[o+x]=p;c=c<<1&keep|p}}return ltp}
  // Raffinamento: m si ricava dall'immagine r spostata di (dx,dy).
- refine(ar,cx,m,r,dx,dy,t,at,typical){const {w,h,d}=m,G=(x,y)=>x>=0&&x<w&&y>=0&&y<h?d[y*w+x]:0,R=(x,y)=>{x-=dx;y-=dy;return x>=0&&x<r.w&&y>=0&&y<r.h?r.d[y*r.w+x]:0};let ltp=0;
-  for(let y=0;y<h;y++){if(typical)ltp^=ar.bit(cx,t?0x80:0x100);
+ refine(ar,cx,m,r,dx,dy,t,at,typical,from=0,to=m.h,ltp=0){const {w,h,d}=m,G=(x,y)=>x>=0&&x<w&&y>=0&&y<h?d[y*w+x]:0,R=(x,y)=>{x-=dx;y-=dy;return x>=0&&x<r.w&&y>=0&&y<r.h?r.d[y*r.w+x]:0};
+  for(let y=from;y<to;y++){if(typical)ltp^=ar.bit(cx,t?0x80:0x100);
    for(let x=0;x<w;x++){const v=R(x,y),a=R(x+1,y+1),b=R(x,y+1),c=R(x+1,y),e=R(x-1,y),f=R(x,y-1);if(ltp&&a===v&&b===v&&c===v&&e===v&&f===v&&R(x-1,y+1)===v&&R(x+1,y-1)===v&&R(x-1,y-1)===v){d[y*w+x]=v;continue}
-    const near=G(x-1,y)|G(x+1,y-1)<<1|G(x,y-1)<<2;d[y*w+x]=ar.bit(cx,t?near|G(x-1,y-1)<<3|a<<4|b<<5|c<<6|v<<7|e<<8|f<<9:near|G(x+at[0],y+at[1])<<3|a<<4|b<<5|R(x-1,y+1)<<6|c<<7|v<<8|e<<9|R(x+1,y-1)<<10|f<<11|R(x+at[2],y+at[3])<<12)}}}
- refined(s,r,m){const f=s.b[s.p++],at=f&1?null:this.near(s,4),from=s.refs.find(x=>x.bitmap)?.bitmap;let ref=from;if(!ref){if(!this.page)throw Error('JBIG2');ref=this.map(r.w,r.h);for(let y=0;y<r.h;y++)for(let x=0;x<r.w;x++)if(x+r.x<this.page.w&&y+r.y<this.page.h)ref.d[y*r.w+x]=this.page.d[(y+r.y)*this.page.w+x+r.x];r.op=4}
-  this.refine(new PdfArith(s.b,s.p,s.end),new Uint8Array(8192),m,ref,0,0,f&1,at,f&2)}
+    const near=G(x-1,y)|G(x+1,y-1)<<1|G(x,y-1)<<2;d[y*w+x]=ar.bit(cx,t?near|G(x-1,y-1)<<3|a<<4|b<<5|c<<6|v<<7|e<<8|f<<9:near|G(x+at[0],y+at[1])<<3|a<<4|b<<5|R(x-1,y+1)<<6|c<<7|v<<8|e<<9|R(x+1,y-1)<<10|f<<11|R(x+at[2],y+at[3])<<12)}}return ltp}
+ async refined(s,r,m){const f=s.b[s.p++],at=f&1?null:this.near(s,4),from=s.refs.find(x=>x.bitmap)?.bitmap;let ref=from;if(!ref){if(!this.page)throw Error('JBIG2');ref=this.map(r.w,r.h);for(let y=0;y<r.h;y++)for(let x=0;x<r.w;x++)if(x+r.x<this.page.w&&y+r.y<this.page.h)ref.d[y*r.w+x]=this.page.d[(y+r.y)*this.page.w+x+r.x];r.op=4}
+  const ar=this.arith(s),cx=new Uint8Array(8192);await this.bands(m,(a,b,l)=>this.refine(ar,cx,m,ref,0,0,f&1,at,f&2,a,b,l))}
  // Da dove escono i numeri: interi aritmetici (un contesto per nome) oppure codici di Huffman (una tabella per nome).
  numbers(ar,cx){const get=name=>{const c=cx[name]=cx[name]||new Uint8Array(512);let prev=1;const bit=()=>{const d=ar.bit(c,prev);prev=prev<256?prev<<1|d:(prev<<1|d)&511|256;return d},bits=n=>{let v=0;while(n--)v=v*2+bit();return v};
    const s=bit();let v;for(const [n,add] of [[2,0],[4,4],[6,20],[8,84],[12,340],[32,4436]])if(n===32||!bit()){v=bits(n)+add;break}return s?v?-v:null:v};
@@ -198,11 +202,11 @@ class PdfJbig2{
  pick(s){const own=s.refs.filter(x=>x.table).map(x=>x.table);return (v,list)=>{if(v<list.length)return pdfJbTable(list[v]);const t=own.shift();if(!t)throw Error('JBIG2 tabella');return t}}
  table(s){const f=s.b[s.p++],lo=this.u32(s)|0,hi=this.u32(s)|0,r=new PdfBits(s.b,s.p,s.end),ps=(f>>1&7)+1,rs=(f>>4&7)+1,l=[];let v=lo;while(v<hi){const p=r.bits(ps),n=r.bits(rs);l.push([v,p,n]);v+=2**n}l.push([lo-1,r.bits(ps),32,-1]);l.push([v,r.bits(ps),32,1]);if(f&1)l.push([null,r.bits(ps)]);this.segs.set(s.num,{table:pdfPrefix(l)})}
  // Dizionario di simboli: piccole immagini raggruppate per altezza, nuove o ricavate da altre.
- symbols(s){const f=this.u16(s),huff=f&1,agg=f&2,t=f>>10&3,rt=f>>12&1,at=huff?null:this.near(s,t?2:8),rat=agg&&!rt?this.near(s,4):null,nOut=this.u32(s),nNew=this.u32(s),all=this.joined(s),nIn=all.length,last=s.refs.filter(r=>r.cx).at(-1);if(nNew>1e6||nOut>1e6)throw Error('JBIG2');
+ async symbols(s){const f=this.u16(s),huff=f&1,agg=f&2,t=f>>10&3,rt=f>>12&1,at=huff?null:this.near(s,t?2:8),rat=agg&&!rt?this.near(s,4):null,nOut=this.u32(s),nNew=this.u32(s),all=this.joined(s),nIn=all.length,last=s.refs.filter(r=>r.cx).at(-1);if(nNew>1e6||nOut>1e6)throw Error('JBIG2');
   const cx={};if(f&256&&last){cx.GB=last.cx.GB?.slice();cx.GR=last.cx.GR?.slice()}cx.GB=cx.GB||new Uint8Array(65536);cx.GR=cx.GR||new Uint8Array(8192);let src,bits;
   if(huff){const pick=this.pick(s),T={DH:pick(f>>2&3,[4,5]),DW:pick(f>>4&3,[2,3]),BM:pick(f>>6&1,[1]),AI:pick(f>>7&1,[1]),EX:pdfJbTable(1),RDX:pdfJbTable(15),RDY:pdfJbTable(15),RS:pdfJbTable(1)};bits=new PdfBits(s.b,s.p,s.end);src=this.coded(bits,T)}else src=this.numbers(new PdfArith(s.b,s.p,s.end),cx);
   const len=Math.max(huff?1:0,pdfLog2(nIn+nNew));let h=0;
-  while(all.length<nIn+nNew){this.cost(16);h+=src.int('DH');let w=0,sum=0;const wide=[];for(;;){const dw=src.int('DW');if(dw===null)break;if(all.length+wide.length>=nIn+nNew)throw Error('JBIG2');w+=dw;sum+=w;if(huff&&!agg){wide.push(w);continue}
+  while(all.length<nIn+nNew){this.cost(16);if(this.pause)await this.pause();h+=src.int('DH');let w=0,sum=0;const wide=[];for(;;){const dw=src.int('DW');if(dw===null)break;if(all.length+wide.length>=nIn+nNew)throw Error('JBIG2');w+=dw;sum+=w;if(huff&&!agg){wide.push(w);continue}
     const m=this.map(w,h);if(!agg)this.raster(src.ar,cx.GB,m,t,at,0);
     else{const n=src.int('AI');if(n===1){const id=src.id(len),dx=src.int('RDX'),dy=src.int('RDY');this.fix(src,cx.GR,m,all[id],dx,dy,rt,rat)}
      else this.write(src,m,all,{count:n,len,refine:true,strips:1,corner:1,op:0,ds:0,rt,rat,cx,tables:huff?{FS:6,DS:8,DT:11,RDW:15,RDH:15,RDX:15,RDY:15,RS:1}:null})}
@@ -227,13 +231,13 @@ class PdfJbig2{
  patterns(s){const f=s.b[s.p++],w=s.b[s.p++],h=s.b[s.p++],n=this.u32(s)+1,t=f>>1&3;if(!w||!h||n>65536)throw Error('JBIG2');const m=this.map(n*w,h);if(f&1)this.mmr(s.b,s.p,s.end,m);else this.raster(new PdfArith(s.b,s.p,s.end),new Uint8Array(65536),m,t,[-w,0,-3,-1,2,-2,-2,-2].slice(0,t?2:8),0);
   this.segs.set(s.num,{patterns:Array.from({length:n},(_,i)=>{const o=this.map(w,h);for(let y=0;y<h;y++)o.d.set(m.d.subarray(y*n*w+i*w,y*n*w+i*w+w),y*w);return o})})}
  // Mezzitoni: un'immagine in grigi, un piano di bit per volta, sceglie il motivo da mettere in ogni casella.
- halftone(s,r,m){const f=s.b[s.p++],t=f>>1&3,gw=this.u32(s),gh=this.u32(s),gx=this.u32(s)|0,gy=this.u32(s)|0,rx=this.u16(s),ry=this.u16(s),pats=s.refs.find(x=>x.patterns)?.patterns;if(!pats)throw Error('JBIG2');if(f>>7)m.d.fill(1);const pw=pats[0].w,ph=pats[0].h;
+ async halftone(s,r,m){const f=s.b[s.p++],t=f>>1&3,gw=this.u32(s),gh=this.u32(s),gx=this.u32(s)|0,gy=this.u32(s)|0,rx=this.u16(s),ry=this.u16(s),pats=s.refs.find(x=>x.patterns)?.patterns;if(!pats)throw Error('JBIG2');if(f>>7)m.d.fill(1);const pw=pats[0].w,ph=pats[0].h;
   const X=(a,b)=>(gx+b*ry+a*rx)>>8,Y=(a,b)=>(gy+b*rx-a*ry)>>8,val=new Uint32Array(this.map(gw,gh).d.length);let skip=null,last=null,p=s.p;if(f&8){skip=new Uint8Array(gw*gh);for(let b=0;b<gh;b++)for(let a=0;a<gw;a++){const x=X(a,b),y=Y(a,b);if(x+pw<=0||x>=m.w||y+ph<=0||y>=m.h)skip[b*gw+a]=1}}
-  const ar=f&1?null:new PdfArith(s.b,p,s.end),cx=new Uint8Array(65536);for(let k=pdfLog2(pats.length);k--;){const g=this.map(gw,gh);if(f&1)p=this.mmr(s.b,p,s.end,g);else this.raster(ar,cx,g,t,[t<2?3:2,-1,-3,-1,2,-2,-2,-2].slice(0,t?2:8),0,skip);for(let i=0;i<g.d.length;i++){if(last)g.d[i]^=last.d[i];val[i]=val[i]*2+g.d[i]}last=g}
+  const ar=f&1?null:new PdfArith(s.b,p,s.end),cx=new Uint8Array(65536);for(let k=pdfLog2(pats.length);k--;){if(this.pause)await this.pause();const g=this.map(gw,gh);if(f&1)p=this.mmr(s.b,p,s.end,g);else this.raster(ar,cx,g,t,[t<2?3:2,-1,-3,-1,2,-2,-2,-2].slice(0,t?2:8),0,skip);for(let i=0;i<g.d.length;i++){if(last)g.d[i]^=last.d[i];val[i]=val[i]*2+g.d[i]}last=g}
   for(let b=0;b<gh;b++)for(let a=0;a<gw;a++)this.put(m,pats[Math.min(val[b*gw+a],pats.length-1)],X(a,b),Y(a,b),f>>4&7)}
 }
 // Posa m su p: 0 unisce, 1 interseca, 2 differenza, 3 uguaglianza, 4 sostituisce.
 function pdfStamp(p,m,x,y,op){const x0=Math.max(0,-x),x1=Math.min(m.w,p.w-x),y1=Math.min(m.h,p.h-y);for(let j=Math.max(0,-y);j<y1;j++){let a=j*m.w+x0,b=(y+j)*p.w+x+x0;for(let i=x0;i<x1;i++,a++,b++){const v=m.d[a];if(op===0)p.d[b]|=v;else if(op===1)p.d[b]&=v;else if(op===2)p.d[b]^=v;else if(op===3)p.d[b]=p.d[b]^v^1;else p.d[b]=v}}}
 // Restituisce {w,h,bytes} a un bit per punto, con 0 = nero come vuole il PDF; null se non c'è una pagina.
-function pdfJbig2(bytes,globals,height,warn=()=>{},limit=PDF_LIMITS.image){const j=new PdfJbig2(height||0,warn);j.limit=limit;for(const b of [globals,bytes])if(b?.length)try{j.read(b)}catch(e){warn('immagine-incompleta')}
+async function pdfJbig2(bytes,globals,height,warn=()=>{},limit=PDF_LIMITS.image,pause=null){const j=new PdfJbig2(height||0,warn,pause);j.limit=limit;for(const b of [globals,bytes])if(b?.length)try{await j.read(b)}catch(e){warn('immagine-incompleta')}
  const p=j.page;if(!p||!p.w||!p.h)return null;const n=(p.w+7)>>3,out=new Uint8Array(n*p.h).fill(255);for(let y=0,i=0;y<p.h;y++)for(let x=0;x<p.w;x++,i++)if(p.d[i])out[y*n+(x>>3)]&=~(128>>(x&7));return {w:p.w,h:p.h,bytes:out}}
