@@ -5,8 +5,8 @@ import { makeTtf, box } from './font-finti.mjs';
 const { pdfOpen, pdfRender } = load(['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js']);
 async function draw(content, res = '', extra = {}, { cat, page } = {}) {
   const o = onePage(content, res, extra, page); if (cat) o[1] = `<</Type/Catalog/Pages 2 0 R${cat}>>`;
-  const doc = await pdfOpen(makePdf(o)), cv = makeCanvas(200, 200), c = cv.ctx, r = await pdfRender(doc, doc.pages[0], c, { makePath, makeCanvas });
-  c.warnings = r.warnings.map(w => w.code); c.texts = r.texts; c.p = (x, y) => rgb(c.pixel(x, 200 - y)); eq(c.depth, 0); return c;
+  const doc = await pdfOpen(makePdf(o)), sheets = [], cv = makeCanvas(200, 200), c = cv.ctx, r = await pdfRender(doc, doc.pages[0], c, { makePath, makeCanvas: (w, h) => { const v = makeCanvas(w, h); sheets.push(v.ctx); return v; } });
+  c.sheets = sheets; c.warnings = r.warnings.map(w => w.code); c.texts = r.texts; c.p = (x, y) => rgb(c.pixel(x, 200 - y)); eq(c.depth, 0); return c;
 }
 const W = [255, 255, 255], K = [0, 0, 0], R = [255, 0, 0], G = [0, 255, 0], B = [0, 0, 255], PINK = [255, 128, 128];
 const near = (a, b, d = 4) => ok(a.every((v, i) => Math.abs(v - b[i]) <= d), `atteso circa ${b}, ottenuto ${a}`);
@@ -16,8 +16,8 @@ const GS = s => `/ExtGState<<${s}>>`, form = (n, s, d = '') => ({ [n]: { d: `/Ty
 test('ca e CA', async () => { const c = await draw('/A gs 1 0 0 rg 1 0 0 RG 10 w 20 20 60 60 re f 100 100 m 180 100 l S', GS('/A<</ca .5/CA .25>>')); eq(c.p(50, 50), PINK); eq(c.p(140, 100), [255, 191, 191]); });
 test('spessore, estremi e tratteggio da gs', async () => { const s = (await draw('/A gs 0 0 m 9 9 l S', GS('/A<</LW 7/LC 1/LJ 2/ML 4/D[[3 1] 2]>>'))).strokes[0]; eq([s.width, s.cap, s.join, s.miter, s.dash, s.offset], [7, 'round', 'bevel', 4, [3, 1], 2]); });
 test('font da gs', async () => eq((await draw('/A gs BT (A) Tj ET', GS('/A<</Font[10 0 R 30]>>'), { 10: '<</Type/Font/Subtype/Type1/BaseFont/Courier>>' })).texts[0].width, 18));
-test('i 16 metodi di fusione', async () => { const N = ['Normal', 'Multiply', 'Screen', 'Overlay', 'Darken', 'Lighten', 'ColorDodge', 'ColorBurn', 'HardLight', 'SoftLight', 'Difference', 'Exclusion', 'Hue', 'Saturation', 'Color', 'Luminosity'], c = await draw(N.map(n => `/${n} gs 0 0 1 1 re f`).join(' '), GS(N.map(n => `/${n}<</BM/${n}>>`).join(''))); eq(c.fills.map(f => f.op), ['source-over', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity']); });
-test('fusione in elenco e sconosciuta', async () => { const c = await draw('/A gs 0 0 1 1 re f /B gs 0 0 1 1 re f', GS('/A<</BM[/Boh/Screen]>>/B<</BM/Boh>>')); eq(c.fills.map(f => f.op), ['screen', 'source-over']); eq(c.warnings, ['fusione-sconosciuta']); });
+test('i 16 metodi di fusione', async () => { const N = ['Normal', 'Multiply', 'Screen', 'Overlay', 'Darken', 'Lighten', 'ColorDodge', 'ColorBurn', 'HardLight', 'SoftLight', 'Difference', 'Exclusion', 'Hue', 'Saturation', 'Color', 'Luminosity'], c = await draw(N.map(n => `/${n} gs 0 0 1 1 re f`).join(' '), GS(N.map(n => `/${n}<</BM/${n}>>`).join(''))); eq(c.sheets[0].fills.map(f => f.op), ['source-over', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity']); });
+test('fusione in elenco e sconosciuta', async () => { const c = await draw('/A gs 0 0 1 1 re f /B gs 0 0 1 1 re f', GS('/A<</BM[/Boh/Screen]>>/B<</BM/Boh>>')); eq(c.sheets[0].fills.map(f => f.op), ['screen', 'source-over']); eq(c.warnings, ['fusione-sconosciuta']); });
 test('sovrastampa: avviso', async () => eq((await draw('/A gs 0 0 1 1 re f', GS('/A<</OP true/op true/OPM 1>>'))).warnings, ['sovrastampa']));
 test('stato mancante', async () => eq((await draw('/A gs 0 0 1 1 re f')).warnings, ['risorsa-mancante']));
 
@@ -26,6 +26,10 @@ const two = '1 0 0 rg 20 20 60 60 re f 50 50 60 60 re f';
 test('ca applicata una volta sola al gruppo', async () => { const c = await draw('/A gs /X Do', GS('/A<</ca .5>>') + '/XObject<</X 10 0 R>>', form(10, two, TG)); eq([c.p(30, 30), c.p(65, 65), c.p(100, 100)], [PINK, PINK, PINK]); const d = await draw('/A gs /X Do', GS('/A<</ca .5>>') + '/XObject<</X 10 0 R>>', form(10, two)); eq(d.p(65, 65), [255, 64, 64]); });
 test('gruppo con fusione: si fonde tutto insieme', async () => { const c = await draw('0 1 0 rg 0 0 200 200 re f /A gs /X Do', GS('/A<</BM/Multiply>>') + '/XObject<</X 10 0 R>>', form(10, two, TG)); eq([c.p(65, 65), c.p(150, 150)], [K, G]); });
 test('gruppo isolato: le fusioni interne non vedono lo sfondo', async () => { const g = i => draw('0 1 0 rg 0 0 200 200 re f /X Do', '/XObject<</X 10 0 R>>', form(10, '/M gs 1 0 0 rg 20 20 60 60 re f', `/Group<</S/Transparency/I ${i}>>/Resources<<${GS('/M<</BM/Multiply>>')}>>`)); eq((await g(true)).p(50, 50), R); eq((await g(false)).p(50, 50), K); });
+test('la pagina è un gruppo isolato: le fusioni non vedono il foglio bianco', async () => {
+  const d = await draw('/A gs 1 0 0 rg 0 0 50 50 re f 0 1 0 rg 25 0 50 50 re f', GS('/A<</BM/Difference>>')); eq([d.p(10, 10), d.p(40, 10), d.p(60, 10), d.p(150, 150)], [R, [255, 255, 0], G, W]);
+  eq((await draw('/X Do', '/XObject<</X 10 0 R>>', form(10, '/A gs 1 0 0 rg 0 0 50 50 re f', `/Resources<<${GS('/A<</BM/Screen>>')}>>`))).p(10, 10), R);
+});
 test('q aperti e ritagli dentro un gruppo', async () => { const c = await draw('/A gs /X Do 0 0 200 200 re f', GS('/A<</ca .5>>') + '/XObject<</X 10 0 R>>', form(10, 'q q 0 0 5 5 re W n 2 0 0 2 0 0 cm', TG)); eq(c.p(150, 150), [128, 128, 128]); });
 test('gruppo fuori dalla pagina', async () => eq((await draw('1 0 0 1 900 900 cm /A gs /X Do', GS('/A<</ca .5>>') + '/XObject<</X 10 0 R>>', form(10, two, TG))).warnings, []));
 

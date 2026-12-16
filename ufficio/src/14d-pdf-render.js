@@ -256,7 +256,10 @@ class PdfPainter{
    const go=async()=>this.run(await doc.stream(o),res);if(!pdfIsName(await doc.key(g,'S'),'Transparency'))return go();
    if(s.ca===1&&s.bm==='source-over'&&!s.smask&&await doc.key(g,'I')===true&&await this.blends(res))return this.group(s.box,go,1,'source-over');return this.layered(s.box,s.ca,go)})}
  // Un gruppo isolato costa un foglio: serve solo se dentro qualcosa si fonde con ciò che c'è sotto.
- async blends(res){const d=await this.doc.key(res,'ExtGState');if(d instanceof PdfDict)for(const k of d.map.keys()){const b=await this.doc.key(await this.doc.key(d,k),'BM');if(b&&!/^(Normal|Compatible)$/.test(b.name))return true}return false}
+ // safe sono le fusioni che danno lo stesso risultato sul bianco e sul vuoto. Si guarda anche nei form richiamati.
+ async blends(res,safe=/^(Normal|Compatible)$/,seen=new Set()){const doc=this.doc,d=await doc.key(res,'ExtGState'),x=await doc.key(res,'XObject');if(seen.has(res)||seen.size>200)return false;seen.add(res);
+  if(d instanceof PdfDict)for(const k of d.map.keys()){const b=await doc.key(await doc.key(d,k),'BM');if(b&&!safe.test(b.name))return true}
+  if(x instanceof PdfDict)for(const k of x.map.keys()){const o=await doc.key(x,k);if(pdfIsName(await doc.key(o,'Subtype'),'Form')&&await this.blends(await doc.key(o,'Resources'),safe,seen))return true}return false}
  async extState(name){const doc=this.doc,d=await this.resource('ExtGState',name);if(!(d instanceof PdfDict))return;this.flush();const s=this.s,num=async(k,to)=>{const v=await doc.key(d,k);if(typeof v==='number')s[to]=v};
   await num('LW','lw');await num('LC','cap');await num('LJ','join');await num('ML','miter');await num('ca','ca');await num('CA','CA');s.ca=pdfClamp(s.ca,0,1);s.CA=pdfClamp(s.CA,0,1);if(d.has('D'))PDF_OPS.d[1](this,await doc.list(d.get('D')));
   const f=await doc.list(d.get('Font'));if(f[0] instanceof PdfDict){s.font=await this.fontOf(f[0]);s.size=Number(f[1])||0}if(await doc.key(d,'OP')===true||await doc.key(d,'op')===true)this.warn('sovrastampa');
@@ -329,7 +332,8 @@ async function pdfRender(doc,page,ctx,{scale=1,signal=null,makePath=()=>new Path
   const kinds=await Promise.all((await doc.list(page.dict.get('Annots'))).map(a=>doc.key(a,'Subtype')));if(kinds.some(k=>k&&!/^(Link|Popup)$/.test(k.name)))doc.warn('annotazioni');
   // I contenuti sono uno o più flussi: insieme fanno un testo solo, e un comando può cominciare in uno e finire nell'altro.
   const c=await doc.get(page.dict.get('Contents')),sink=new PdfSink(Math.min(doc.limits.stream,64e6));for(const x of Array.isArray(c)?c:[c]){const st=await doc.get(x);if(st instanceof PdfStream)sink.add(await doc.stream(st));else if(x!=null)doc.warn('contenuto-mancante');sink.put(10)}if(sink.full)doc.warn('flusso-troppo-grande');
-  await p.run(sink.bytes(),page.resources)}
+  // La pagina è un gruppo isolato: le fusioni non devono vedere il foglio bianco.
+  const go=()=>p.run(sink.bytes(),page.resources);await (await p.blends(page.resources,/^(Normal|Compatible|Multiply|Darken)$/)?p.group(p.s.box,go,1,'source-over'):go())}
  catch(e){if(e!==PDF_STOP)throw e}
  finally{p.extra=0;p.floor=0;p.flush();while(p.stack.length)p.restore();ctx.restore();doc.page=null;free()}
  return {warnings:doc.warnings.filter(x=>x.page===n),texts:p.texts}}
