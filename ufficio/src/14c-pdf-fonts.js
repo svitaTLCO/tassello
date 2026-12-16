@@ -116,7 +116,9 @@ function pdfCff(v){const o=0,idx=p=>{const n=v.getUint16(p);if(!n)return {n:0,en
       else if(e===12&&s.length>1){const k=s.pop();s.push(s.pop()/k);break}st.length=0;break}
      default:st.length=0}}return false};
   try{run(...cs.at(g),0)}catch(e){}close();return pr.m&&!deep?pdfShift(out,pr.m):out};
- return {kind:'cff',matrix:top[1207]?.length===6?top[1207]:[.001,0,0,.001,0,0],glyphCount:cs.n,cid,builtin,cmap:()=>null,byName:n=>byN.get(n)??-1,nameAt:g=>cid?'':pdfTry(()=>nameOf(ids[g])),byCid:c=>cid?byId.get(c)??0:c,
+ // Senza elenco dei nomi ma con una codifica propria, i nomi sono solo quelli di serie e non dicono il vero: conta il codice.
+ const vague=!cid&&!top[15]&&en>1&&cs.n<229;
+ return {kind:'cff',vague,matrix:top[1207]?.length===6?top[1207]:[.001,0,0,.001,0,0],glyphCount:cs.n,cid,builtin,cmap:()=>null,byName:n=>byN.get(n)??-1,nameAt:g=>cid?'':pdfTry(()=>nameOf(ids[g])),byCid:c=>cid?byId.get(c)??0:c,
   adv:g=>{if(!wide.has(g))try{draw(g)}catch(e){}return wide.get(g)??null},glyph:g=>draw(g)}}
 
 // Type 1: la parte in chiaro (matrice e codifica) e quella cifrata, con i sottoprogrammi e i glifi.
@@ -256,7 +258,7 @@ async function pdfFont(doc,dict){const key=(...a)=>doc.key(dict,...a),sub=(await
   if(tt){if(symbolic&&!diff.has(c)&&(face.cmap(3,0)||face.cmap(1,0)))return direct(c)||named(n);return (table||diff.has(c)?named(n):0)||(symbolic?direct(c)||numbered(n):numbered(n)||direct(c))}
   if(n){const g=face.byName(n);if(g>=0)return g;const alt=pdfNameOf(pdfGlyphText(n));if(alt&&face.byName(alt)>=0)return face.byName(alt)}
   return own.get(c)??(face.cid?face.byCid(c):0)};
- const textOf=(c,g)=>pdfToText(toUni,c)??(pdfGlyphText(nameOf(c))||(sys.symbol&&!face?sys.symbol[c]:'')||(own&&g&&!nameOf(c)?pdfGlyphText(face.nameAt(g)):'')||(c>31&&!diff.has(c)&&!(face&&!tt)?pdfGlyphText(PDF_WINANSI[c]):''));
+ const textOf=(c,g)=>pdfToText(toUni,c)??(pdfGlyphText(nameOf(c))||(sys.symbol&&!face?sys.symbol[c]:'')||(own&&g&&!nameOf(c)?pdfGlyphText(face.vague?PDF_STANDARD[c]:face.nameAt(g)):'')||(c>31&&!diff.has(c)&&!(face&&!tt)?pdfGlyphText(PDF_WINANSI[c]):''));
  const W=await key('Widths'),list=Array.isArray(W)?await doc.list(W):null,firstC=Number(await key('FirstChar'))||0,miss=await doc.key(desc,'MissingWidth');
  if(sub==='Type3'){const procs=await key('CharProcs'),m=await doc.list(await key('FontMatrix')),res=await key('Resources');font.type3={procs:procs instanceof PdfDict?procs:new PdfDict(),matrix:m.length===6&&m.every(x=>typeof x==='number')?m:[.001,0,0,.001,0,0],resources:res instanceof PdfDict?res:null}}
  lost();

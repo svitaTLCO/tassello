@@ -100,7 +100,7 @@ class PdfDoc{
     if(!i&&start===1&&t.op==='f'&&gen===65535)start=0;
     if(t.op==='f')free.push(start+i);else if(!this.xref.has(start+i))this.xref.set(start+i,{pos,gen})}}}
  async xrefStream(pos){const s=this.parseAt(pos)?.value;if(!(s instanceof PdfStream)||!pdfIsName(s.dict.get('Type'),'XRef'))throw Error('xref');
-  const {bytes:b}=await pdfDecode(s,()=>{},{limits:this.limits}),w=s.dict.get('W'),idx=s.dict.get('Index')||[0,s.dict.get('Size')||0];if(!Array.isArray(w)||w.length<3||!w.every(x=>Number.isInteger(x)&&x>=0&&x<9))throw Error('xref');
+  const {bytes:b}=await pdfDecode(s,(c,x)=>{if(c==='filtro-sconosciuto'){this.warn(c,x);throw Error('xref')}},{limits:this.limits}),w=s.dict.get('W'),idx=s.dict.get('Index')||[0,s.dict.get('Size')||0];if(!Array.isArray(w)||w.length<3||!w.every(x=>Number.isInteger(x)&&x>=0&&x<9))throw Error('xref');
   const row=w[0]+w[1]+w[2];if(!row)throw Error('xref');let p=0;const num=n=>{let v=0;while(n--)v=v*256+b[p++];return v};
   for(let i=0;i+1<idx.length;i+=2)for(let k=0;k<idx[i+1]&&p+row<=b.length;k++){if(this.xref.size>5e6)throw Error('xref');const t=w[0]?num(w[0]):1,a=num(w[1]),c=num(w[2]),n=idx[i]+k;if(!this.xref.has(n))this.xref.set(n,t===1?{pos:a,gen:c}:t===2?{pack:a,index:c}:null)}
   return s.dict}
@@ -179,15 +179,17 @@ class PdfDoc{
  async loosePages(){const out=[];for(const n of [...this.xref.keys()].sort((a,b)=>a-b)){const d=await this.object(n);if(!(d instanceof PdfDict)||!pdfIsName(d.get('Type'),'Page'))continue;
    const v={},seen=new Set();for(let p=d;p instanceof PdfDict&&!seen.has(p);p=await this.key(p,'Parent')){seen.add(p);for(const k of ['Resources','MediaBox','CropBox','Rotate'])if(!(k in v)&&p.has(k))v[k]=p.get(k)}out.push(await this.pageOf(new PdfRef(n,0),d,v))}return out}
 }
-// Apre un PDF. Errori con code: non-pdf, password, cifratura-non-disponibile, senza-pagine.
+// Apre un PDF. Errori con code: compressione-sconosciuta, non-pdf, password, cifratura-non-disponibile, senza-pagine.
 async function pdfOpen(bytes,{password='',limits={}}={}){const doc=new PdfDoc(bytes,limits);doc.password=password;
+ // Se l'indice o le pagine stanno in un flusso che non si sa aprire, lo si dice: il file è buono.
+ const odd=()=>{const w=doc.warnings.find(w=>w.code==='filtro-sconosciuto');if(w)throw pdfError('compressione-sconosciuta',`Il PDF usa una compressione non prevista: ${w.detail||'senza nome'}`)};
  try{await doc.readXref()}catch(e){await doc.repair()}
- if(!doc.xref.size)throw pdfError('non-pdf','Il file non è un PDF');
+ if(!doc.xref.size)odd();if(!doc.xref.size)throw pdfError('non-pdf','Il file non è un PDF');
  if(!doc.crypt)await doc.setup();
  try{doc.pages=await doc.readPages()}catch(e){if(e.code)throw e}
  if(!doc.pages.length&&!doc.repaired){await doc.repair();doc.pages=await doc.readPages()}
  if(!doc.pages.length)doc.pages=await doc.loosePages();
- if(!doc.pages.length)throw pdfError('senza-pagine','Il PDF non contiene pagine');
+ if(!doc.pages.length)odd();if(!doc.pages.length)throw pdfError('senza-pagine','Il PDF non contiene pagine');
  // I moduli XFA dinamici hanno una sola pagina che dice di aspettare: il contenuto vero è in XML.
  const root=await doc.get(doc.trailer.get('Root')),form=await doc.key(root,'AcroForm');if(await doc.key(form,'XFA')&&(await doc.key(root,'NeedsRendering')===true||!(await doc.list(await doc.key(form,'Fields'))).length))doc.warn('modulo-xfa');return doc}
 

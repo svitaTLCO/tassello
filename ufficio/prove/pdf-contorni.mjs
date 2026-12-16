@@ -23,6 +23,7 @@ const cffA = { glyphs: [{ id: 0, cs: 'endchar' }, { id: 34, cs: quad }, { id: 39
 cffA.subrs[107] = '10 20 rlineto return';
 test('CFF nudo: nomi, codifica e larghezze', () => { const f = pdfFontFile(makeCff(cffA)); eq(f.kind, 'cff'); eq(f.glyphCount, 4); eq([f.byName('A'), f.byName('strano'), f.byName('B'), f.byName('C')], [1, 2, 3, -1]); eq([f.builtin.get(66), f.builtin.get(200)], [1, 2]); eq(lim(f.glyph(1)), [100, 0, 200, 100]); eq([f.adv(1), f.adv(2), f.adv(3)], [600, 550, 507]); });
 test('CFF: sottoprogrammi e hintmask', () => { const f = pdfFontFile(makeCff(cffA)); eq(f.glyph(2).slice(0, 2), [['M', 0, 0], ['L', 10, 20]]); eq(f.glyph(3)[1], ['C', 10, 20, 40, 60, 90, 120]); });
+test('CFF senza elenco dei nomi ma con codifica propria: i nomi non contano', () => { const c = { glyphs: [{ id: 0, cs: 'endchar' }, { id: 1, cs: 'endchar' }], rawEnc: [0, 1, 65], noNames: true }; eq([pdfFontFile(makeCff(c)).vague, pdfFontFile(makeCff({ ...c, noNames: false })).vague], [true, false]); });
 test('CFF: codifica standard', () => eq(pdfFontFile(makeCff({ ...cffA, enc: null })).builtin.get(65), 1));
 test('CFF: codifica a intervalli con aggiunte', () => eq([...pdfFontFile(makeCff({ ...cffA, rawEnc: [129, 1, 70, 2, 1, 99, 0, 34] })).builtin], [[70, 1], [71, 2], [72, 3], [99, 1]]));
 test('CFF: matrice propria', () => eq(pdfFontFile(makeCff({ ...cffA, matrix: [.0005, 0, 0, .0005, 0, 0] })).matrix, [.0005, 0, 0, .0005, 0, 0]));

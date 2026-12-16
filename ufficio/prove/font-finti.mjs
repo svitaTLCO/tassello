@@ -50,14 +50,14 @@ const num = n => n >= -107 && n <= 107 ? [n + 139] : n >= 108 && n <= 1131 ? [24
 export const cs = (text, type1 = false) => text.trim().split(/\s+/).flatMap(w => w[0] === '#' ? [parseInt(w.slice(1), 16)] : /^-?\d+$/.test(w) ? num(+w) || (type1 ? [255, ...u32(+w)] : [28, ...u16(+w & 65535)]) : OPS[w]);
 
 // glyphs: [{id: SID o CID, cs: 'charstring'}], il primo è .notdef. enc: {codice: gid}. fds: [{subrs, matrix}] con sel per glifo (caratteri CID).
-export function makeCff({ glyphs, strings = [], enc = null, subrs = [], gsubrs = [], matrix = null, fds = null, sel = [], widths = null, rawEnc = null, std = 0 }) {
+export function makeCff({ glyphs, strings = [], enc = null, subrs = [], gsubrs = [], matrix = null, fds = null, sel = [], widths = null, rawEnc = null, std = 0, noNames = false }) {
   const index = l => { if (!l.length) return [0, 0]; let o = 1; const off = [o]; for (const x of l) off.push(o += x.length); return [...u16(l.length), 4, ...off.flatMap(u32), ...l.flat()]; };
   const int = n => [29, ...u32(n)], real = x => { const h = [...String(x)].map(c => c === '.' ? 10 : c === '-' ? 14 : +c); h.push(15); if (h.length % 2) h.push(15); const b = [30]; for (let i = 0; i < h.length; i += 2) b.push(h[i] * 16 + h[i + 1]); return b; };
   const mat = m => m ? [...m.flatMap(real), 12, 7] : [], priv = s => { const d = [...(widths ? [...int(widths[0]), 20, ...int(widths[1]), 21] : [])], at = d.length + 6; return [...d, ...int(at), 19, ...index(s.map(x => cs(x)))]; };
   const CS = index(glyphs.map(g => cs(g.cs))), charset = [0, ...glyphs.slice(1).flatMap(g => u16(g.id))];
   const E = rawEnc || (enc ? (() => { const by = []; for (const [c, g] of Object.entries(enc)) by[g] = +c; const l = Array.from({ length: by.length - 1 }, (_, i) => by[i + 1] ?? 0); return [0, l.length, ...l]; })() : []);
   const build = o => {
-    const top = [...(fds ? [...int(391), ...int(391), ...int(0), 12, 30] : []), ...mat(matrix), ...int(std || o.charset), 15, ...(std ? [...int(std), 16] : enc || rawEnc ? [...int(o.enc), 16] : []), ...int(o.cs), 17,
+    const top = [...(fds ? [...int(391), ...int(391), ...int(0), 12, 30] : []), ...mat(matrix), ...(noNames ? [] : [...int(std || o.charset), 15]), ...(std ? [...int(std), 16] : enc || rawEnc ? [...int(o.enc), 16] : []), ...int(o.cs), 17,
       ...(fds ? [...int(o.fda), 12, 36, ...int(o.fds), 12, 37] : [...int(o.privLen), ...int(o.priv), 18])];
     const out = [1, 0, 4, 4, ...index([str('Finto')]), ...index([top]), ...index(strings.map(str)), ...index(gsubrs.map(x => cs(x)))], n = {};
     const put = (k, b) => { n[k] = out.length; out.push(...b); };

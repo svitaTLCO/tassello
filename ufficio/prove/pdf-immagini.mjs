@@ -69,6 +69,7 @@ test('JBIG2 simboli e testo con Huffman', async () => {
 });
 test('JBIG2: un segmento rotto non toglie gli altri', async () => { const e = new Mq(); generic(e, IMG, 0); const r = (await jb([page(41, 30), segment(1, 6, [...region(41, 30), 0, 0, 0, 0, 0, 9], [7]), segment(2, 38, [...region(41, 30), 0, ...signed(AT[0]), ...e.end()])])); eq(r.text, IMG.text); eq(r.w, ['immagine-incompleta']); });
 test('JBIG2 con la testata del file autonomo', async () => { const e = new Mq(); generic(e, IMG, 0); eq((await jb([[0x97, 0x4a, 0x42, 0x32, 13, 10, 0x1a, 10, 1, ...u32(1)], page(41, 30), segment(1, 38, [...region(41, 30), 0, ...signed(AT[0]), ...e.end()])])).text, IMG.text); });
+test('JBIG2 oltre il limite del documento: avviso', async () => { const e = new Mq(); generic(e, IMG, 0); const d = [page(41, 30), segment(1, 38, [...region(41, 30), 0, ...signed(AT[0]), ...e.end()])].flat(), go = async image => (await place('/Width 41/Height 30/BitsPerComponent 1/ColorSpace/DeviceGray/Filter/JBIG2Decode', d, { limits: { image } })).warnings; eq(await go(41 * 30), []); eq(await go(41 * 30 - 1), ['immagine-troppo-grande']); });
 test('JBIG2 smisurato', async () => eq((await jb([page(2e9, 2e9)])).w, ['immagine-troppo-grande']));
 
 // ---------- Immagini nella pagina: 2 x 2 o poco più, ingrandite su tutta la pagina da 200 punti ----------
