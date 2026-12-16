@@ -70,7 +70,7 @@ const pdfCss=c=>`rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])}
 
 // Immagini. Restituisce {w,h,rgba} oppure {w,h,bitmap}; null, con avviso, se non si può mostrare.
 // ink è il colore delle maschere (ImageMask); pause cede il controllo durante le immagini lunghe.
-async function pdfImage(doc,st,res,{makeCanvas=pdfCanvas,ink=[0,0,0],pause=null,plain=false}={}){const d=st.dict,key=(...k)=>doc.key(st,...k),warn=c=>doc.warn(c);let w=Math.floor(await key('Width','W'))||0,h=Math.floor(await key('Height','H'))||0;
+async function pdfImage(doc,st,res,{makeCanvas=pdfCanvas,ink=[0,0,0],pause=null,plain=false,size=[0,0]}={}){const d=st.dict,key=(...k)=>doc.key(st,...k),warn=c=>doc.warn(c);let w=Math.floor(await key('Width','W'))||size[0],h=Math.floor(await key('Height','H'))||size[1];
  if(!(w>0&&h>0)){warn('immagine-illeggibile');return null}if(w*h>doc.limits.image){warn('immagine-troppo-grande');return null}
  const mask=await key('ImageMask','IM')===true;let {bytes:b,image}=await doc.decode(st),bpc=mask?1:await key('BitsPerComponent','BPC'),cs=mask?PDF_GRAY:d.has('ColorSpace')||d.has('CS')?await pdfColorSpace(doc,d.get('ColorSpace')??d.get('CS'),res):null,row=0,bitmap=null;
  let dec=await doc.list(d.get('Decode')??d.get('D')),cut=await key('Mask');const soft=plain?null:await key('SMask');if(!dec.every(Number.isFinite))dec=[];cut=Array.isArray(cut)?(await doc.list(cut)).filter(Number.isFinite):cut;const parm=k=>image.parms.get(k);
@@ -84,7 +84,7 @@ async function pdfImage(doc,st,res,{makeCanvas=pdfCanvas,ink=[0,0,0],pause=null,
   // Colori speciali: i valori del JPEG passano dallo spazio colore del PDF.
   const own=j.n===1?cs&&cs!==PDF_GRAY||dec[0]>dec[1]:j.n===3&&(cs&&cs.n===3&&cs!==PDF_RGB||turned);if(own||Array.isArray(cut)&&cut.length&&j.n<4){const px=pdfPixels(bitmap,makeCanvas),n=j.n;b=new Uint8Array(w*h*n);for(let i=0,o=0;i<px.length;i+=4)for(let k=0;k<n;k++)b[o++]=px[i+k];bpc=8;row=0;bitmap.close?.();bitmap=null;if(cs?.n!==n)cs=pdfByCount(n)}}
  let out=bitmap?{w,h,bitmap}:await pdfRaster(doc,b,{w,h,bpc,cs,dec,row,mask,ink,pause,cut:Array.isArray(cut)?cut:null});if(!out||plain||mask)return out;
- const m=soft instanceof PdfStream?soft:cut instanceof PdfStream&&await doc.key(cut,'ImageMask')===true?cut:null;if(!m)return out;const a=await pdfImage(doc,m,res,{makeCanvas,pause,plain:true});if(!a)return out;
+ const m=soft instanceof PdfStream?soft:cut instanceof PdfStream&&await doc.key(cut,'ImageMask')===true?cut:null;if(!m)return out;const a=await pdfImage(doc,m,res,{makeCanvas,pause,plain:true,size:[w,h]});if(!a)return out;
  const A=a.rgba||pdfPixels(a.bitmap,makeCanvas);if(m===soft)for(let i=0;i<A.length;i+=4){A[i+3]=A[i]}
  if(out.rgba&&a.w===out.w&&a.h===out.h){for(let i=3;i<A.length;i+=4)out.rgba[i]=A[i];return out}
  // Misure diverse: la più piccola si ingrandisce.
@@ -153,7 +153,10 @@ class PdfPainter{
   for(;;){let o;try{o=lx.next()}catch(e){this.warn('oggetto-illeggibile');args=[];continue}if(o===PDF_EOF)return;
    if(!(o instanceof PdfOp)){if(args.length>=64)args.shift();args.push(o);continue}
    if(++this.count>this.doc.limits.ops){this.warn('pagina-troppo-complessa');throw PDF_STOP}if(!(this.count&63))await this.pause();
-   const names=PDF_OPS[o.op]?[o.op]:pdfSplitOps(o.op);
+   let names=PDF_OPS[o.op]?[o.op]:pdfSplitOps(o.op);
+   if(!names){
+    // Un operatore e il numero che lo segue, attaccati («q1 0 0 1»).
+    const g=/^([A-Za-z*]+)[-+.\d]/.exec(o.op);if(g&&Object.hasOwn(PDF_OPS,g[1])){names=[g[1]];lx.pos-=o.op.length-g[1].length}}
    if(!names){args=[];if(!/^[\]>){}]+$/.test(o.op)&&++bad>500){this.warn('contenuto-illeggibile');return}if(!this.compat)this.warn('operatore-sconosciuto',o.op.slice(0,20));continue}
    bad=0;for(const n of names){try{const r=this.exec(n,args);if(r)await r}catch(e){if(e===PDF_STOP||e.code==='interrotto')throw e;this.warn('operatore-non-riuscito',n)}args=[];this.lx=lx}}}
  exec(name,a){const [n,fn,free]=PDF_OPS[name];if(a.length<n||!free&&n&&!a.slice(-n).every(Number.isFinite)){this.warn('argomenti-mancanti',name);return}return fn(this,n&&a.length>n&&free!==2?a.slice(-n):a)}
@@ -320,7 +323,7 @@ function pdfSplitOps(w){if(w.length>12)return null;for(let n=Math.min(3,w.length
 
 // Disegna una pagina su un canvas grande come pdfViewport(page,scale). Le pagine di un documento si disegnano una alla volta.
 // Restituisce gli avvisi della pagina e i testi nell'ordine di disegno, con matrice e larghezza in punti della pagina.
-async function pdfRender(doc,page,ctx,{scale=1,signal=null,makePath=()=>new Path2D(),makeCanvas=pdfCanvas,yieldMs=12}={}){const turn=doc.drawing;let free;doc.drawing=new Promise(r=>free=r);await turn;
+async function pdfRender(doc,page,ctx,{scale=1,signal=null,makePath=()=>new Path2D(),makeCanvas=pdfCanvas,yieldMs=12}={}){const turn=doc.drawing;let free;doc.drawing=new Promise(r=>free=r);await turn;doc.used=0;
  const n=doc.pages.indexOf(page),view=pdfViewport(page,scale),w=Math.ceil(view.w),h=Math.ceil(view.h),p=new PdfPainter(doc,ctx,{signal,makePath,makeCanvas,yieldMs});doc.page=n;ctx.save();
  try{await p.pause();if(view.scale<scale*.999)doc.warn('pagina-ridotta');p.back=pdfInverse(view.matrix);p.start(view.matrix,[0,0,w,h]);ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.fillStyle='rgb(255,255,255)';ctx.fillRect(0,0,w,h);
   const kinds=await Promise.all((await doc.list(page.dict.get('Annots'))).map(a=>doc.key(a,'Subtype')));if(kinds.some(k=>k&&!/^(Link|Popup)$/.test(k.name)))doc.warn('annotazioni');

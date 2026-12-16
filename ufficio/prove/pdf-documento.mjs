@@ -61,9 +61,20 @@ test('albero delle pagine rotto', async () => { const o = { ...tre, 2: '<</Type/
 test('catalogo sbagliato nel trailer', async () => eq((await pdfOpen(makePdf(tre, { trailer: '/Root 6 0 R' }))).pages.length, 3));
 test('oggetto mancante è null', async () => { const d = await pdfOpen(buono); eq(await d.get(new PdfRef(999, 0)), null); eq(await d.key(new PdfDict(), 'A', 'B'), null); });
 test('riferimenti in cerchio', async () => { const d = await pdfOpen(makePdf({ ...tre, 10: '11 0 R', 11: '10 0 R' })); eq(await d.get(new PdfRef(10, 0)), null); });
-test('MediaBox mancante', async () => eq((await pdfOpen(makePdf(onePage('x', '', {}, '')))).pages[0].box, [0, 0, 595, 842]));
+test('MediaBox mancante', async () => eq((await pdfOpen(makePdf(onePage('x', '', {}, '')))).pages[0].box, [0, 0, 612, 792]));
 test('filtro indiretto', async () => { const d = await pdfOpen(makePdf({ ...tre, 6: { d: '/Filter 10 0 R', s: zlib.deflateSync('prima') }, 10: '/FlateDecode' })); eq(await contenuto(d, 0), 'prima'); });
 test('non è un PDF', () => rejects(pdfOpen(bytes('ciao')), 'non-pdf'));
 test('vuoto', () => rejects(pdfOpen(bytes('')), 'non-pdf'));
 test('senza pagine', () => rejects(pdfOpen(makePdf({ 1: '<</Type/Catalog/Pages 2 0 R>>', 2: '<</Type/Pages/Kids[]/Count 0>>' })), 'senza-pagine'));
+test('file ibrido: la voce libera della tabella non copre XRefStm', async () => {
+  const p7 = T.indexOf('7 0 obj'), row = Buffer.from([1, p7 >> 8, p7 & 255]), cut = T.lastIndexOf('xref\n', T.lastIndexOf('trailer')), x = `60 0 obj\n<</Type/XRef/W[1 2 0]/Index[7 1]/Size 61/Length 3>>\nstream\n${latin(row)}\nendstream\nendobj\n`;
+  const tail = T.slice(cut).replace(new RegExp(String(p7).padStart(10, '0') + ' 00000 n'), '0000000000 00000 f').replace('/Root', `/XRefStm ${cut}/Root`).replace(/startxref\n\d+/, `startxref\n${cut + x.length}`);
+  const d = await pdfOpen(bytes(T.slice(0, cut) + x + tail)); eq(await contenuto(d, 1), 'seconda'); eq(codes(d), []);
+});
+test('Rotate non multiplo di 90', async () => eq((await pdfOpen(makePdf(onePage('x', '', {}, '/MediaBox[0 0 9 9]/Rotate 45')))).pages[0].rotate, 0));
+test('pagina mancante: resta vuota al suo posto, con avviso', async () => { const d = await pdfOpen(makePdf({ ...tre, 5: 'null' })); eq(d.pages.length, 3); eq(d.pages[1].box, [10, 10, 300, 200]); ok(codes(d).includes('pagina-mancante')); });
+test('albero delle pagine circolare: avviso', async () => { const d = await pdfOpen(makePdf({ ...tre, 4: '<</Type/Pages/Kids[5 0 R 2 0 R 9 0 R]>>' })); eq(d.pages.length, 3); eq(codes(d), ['pagine-circolari']); });
+test('endstream storpiato: il flusso finisce a endobj', async () => { const d = await pdfOpen(bytes(T.replace(/\/Length 7>>(\s*stream\s)seconda\nendstream/, '/Length 9>>$1seconda\nendsteam'))); eq(await contenuto(d, 1), 'seconda'); });
+test('tetto dei byte decompressi per documento', async () => { const o = onePage('x'), big = zlib.deflateSync(Buffer.alloc(5e5)); for (const k of [10, 11, 12]) o[k] = { d: '/Filter/FlateDecode', s: big }; const d = await pdfOpen(makePdf(o), { limits: { total: 1e6 } }), n = []; for (const k of [10, 11, 12]) n.push((await d.stream(new PdfRef(k, 0))).length); eq(n.slice(0, 2), [5e5, 5e5]); ok(n[2] < 1e5); ok(codes(d).includes('flusso-troppo-grande')); });
+test('modulo XFA dinamico: avviso', async () => { const o = onePage('x'); o[1] = '<</Type/Catalog/Pages 2 0 R/NeedsRendering true/AcroForm<</XFA[(a) 10 0 R]/Fields[]>>>>'; eq(codes(await pdfOpen(makePdf(o))), ['modulo-xfa']); });
 await run('Documento');

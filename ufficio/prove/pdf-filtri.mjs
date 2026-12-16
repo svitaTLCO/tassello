@@ -56,5 +56,5 @@ test('due filtri in catena', async () => {
 test('predittore dentro la catena', async () => eq([...(await decode(zlib.deflateSync(Buffer.from([2, 1, 1, 2, 1, 1])), '/Filter/Fl/DP<</Predictor 12/Columns 2>>')).bytes], [1, 1, 2, 2]));
 for (const [n, k] of [['DCT', 'jpeg'], ['DCTDecode', 'jpeg'], ['JPXDecode', 'jpx'], ['CCF', 'ccitt'], ['JBIG2Decode', 'jbig2']])
   test('filtro di immagine ' + n, async () => { const r = await decode(zlib.deflateSync('dati'), `/Filter[/Fl/${n}]/DecodeParms[null<</K -1>>]`); eq(r.image.kind, k); eq(r.image.parms.get('K'), -1); eq(latin(r.bytes), 'dati'); });
-test('filtro sconosciuto', async () => eq((await decode('abc', '/Filter/Boh')).warnings, ['filtro-sconosciuto']));
+test('filtro sconosciuto', async () => { const r = await decode('abc', '/Filter/Boh'); eq(r.warnings, ['filtro-sconosciuto']); eq(r.bytes.length, 0); });
 await run('Filtri');

@@ -22,7 +22,7 @@ async function pdfDecode(stream,warn,{limits=PDF_LIMITS}={}){const d=stream.dict
   else if(f==='ASCIIHexDecode')bytes=pdfAsciiHex(bytes);
   else if(f==='RunLengthDecode')bytes=big(pdfRunSink(bytes,limits.stream));
   else if(f==='Crypt')continue;
-  else{warn('filtro-sconosciuto',raw);return {bytes,image:null}}
+  else{warn('filtro-sconosciuto',raw);return {bytes:new Uint8Array(0),image:null}}
   if((f==='FlateDecode'||f==='LZWDecode')&&num('Predictor',1)>1)bytes=pdfPredictor(bytes,{Predictor:num('Predictor',1),Colors:num('Colors',1),BitsPerComponent:num('BitsPerComponent',8),Columns:num('Columns',1)})}
  return {bytes,image:null}}
 // Prima il browser; se si ferma (dati troncati, checksum errato, byte in coda) riprova il decompressore nostro, che tiene il buono.
