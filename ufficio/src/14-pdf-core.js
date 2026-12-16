@@ -66,3 +66,102 @@ function pdfText(s){const b=s?.bytes;if(!b)return '';
  if(b[0]===0xFE&&b[1]===0xFF)return new TextDecoder('utf-16be').decode(b);if(b[0]===0xFF&&b[1]===0xFE)return new TextDecoder('utf-16le').decode(b);
  if(b[0]===0xEF&&b[1]===0xBB&&b[2]===0xBF)return new TextDecoder().decode(b);
  let t='';for(const c of b)t+=c>=24&&c<32?PDF_DOC_LO[c-24]:c>=128&&c<=160?PDF_DOC_HI[c-128]:String.fromCharCode(c);return t}
+
+// Documento. get segue i riferimenti, stream apre un flusso, pages elenca le pagine con i valori ereditati già risolti.
+// La xref si verifica mentre si usa: se a una posizione non c'è l'oggetto promesso, si ricostruisce una volta scorrendo il file.
+const pdfError=(code,message)=>Object.assign(Error(message),{code});
+function pdfFind(b,word,from=0,to=b.length){const c=word.charCodeAt(0),n=word.length;for(let i=b.indexOf(c,from);i>=0&&i+n<=to;i=b.indexOf(c,i+1)){let k=1;while(k<n&&b[i+k]===word.charCodeAt(k))k++;if(k===n)return i}return -1}
+function pdfFindLast(b,word){const c=word.charCodeAt(0),n=word.length;for(let i=b.lastIndexOf(c,b.length-n);i>=0;i=i?b.lastIndexOf(c,i-1):-1){let k=1;while(k<n&&b[i+k]===word.charCodeAt(k))k++;if(k===n)return i}return -1}
+class PdfDoc{
+ constructor(bytes,limits){this.bytes=bytes;this.limits={...PDF_LIMITS,...limits};this.warnings=[];this.said=new Set();this.page=null;this.xref=new Map();this.cache=new Map();this.packs=new Map();this.trailer=new PdfDict();this.crypt=null;this.encrypted=false;this.canEdit=true;this.repaired=false;this.pages=[];
+  // Le posizioni contano dall'intestazione, che può non essere all'inizio del file.
+  const h=pdfFind(bytes,'%PDF-',0,Math.min(bytes.length,4096));this.headed=h>=0;this.data=h>0?bytes.subarray(h):bytes}
+ warn(code,detail=''){const key=code+'|'+detail+'|'+this.page;if(this.said.has(key)||this.said.size>=500)return;this.said.add(key);this.warnings.push({code,detail,page:this.page})}
+
+ // Legge la catena delle xref dalla più recente; la prima voce trovata per un oggetto vince.
+ async readXref(){const b=this.data,at=pdfFindLast(b,'startxref');if(at<0)throw Error('startxref');const todo=[new PdfLexer(b,at+9).next()],seen=new Set();
+  while(todo.length){const pos=todo.shift();if(!Number.isInteger(pos)||pos<0||pos>=b.length){if(!seen.size)throw Error('startxref');continue}if(seen.has(pos))continue;seen.add(pos);
+   const lx=new PdfLexer(b,pos),o=lx.next();let d;
+   if(o instanceof PdfOp&&o.op==='xref'){d=this.xrefTable(lx);const x=d.get('XRefStm');if(Number.isInteger(x)&&!seen.has(x)){seen.add(x);await this.xrefStream(x)}}
+   else d=await this.xrefStream(pos);
+   for(const [k,v] of d.map)if(!this.trailer.has(k))this.trailer.map.set(k,v);if(d.has('Prev')){const p=d.get('Prev');todo.push(p instanceof PdfRef?p.num:p)}}}
+ xrefTable(lx){for(;;){let start=lx.next();if(start instanceof PdfOp){if(start.op!=='trailer')throw Error('xref');const d=lx.next();if(!(d instanceof PdfDict))throw Error('trailer');return d}
+   const n=lx.next();if(!Number.isInteger(start)||!Number.isInteger(n))throw Error('xref');
+   for(let i=0;i<n;i++){const back=lx.pos,pos=lx.next(),gen=lx.next(),t=lx.next();if(pos instanceof PdfOp){lx.pos=back;break}if(!(t instanceof PdfOp)||t.op!=='n'&&t.op!=='f')throw Error('xref');
+    // Alcuni programmi numerano da 1 una tabella che comincia con la voce libera 0.
+    if(!i&&start===1&&t.op==='f'&&gen===65535)start=0;
+    if(!this.xref.has(start+i))this.xref.set(start+i,t.op==='n'?{pos,gen}:null)}}}
+ async xrefStream(pos){const s=this.parseAt(pos)?.value;if(!(s instanceof PdfStream)||!pdfIsName(s.dict.get('Type'),'XRef'))throw Error('xref');
+  const {bytes:b}=await pdfDecode(s,()=>{},{limits:this.limits}),w=s.dict.get('W'),idx=s.dict.get('Index')||[0,s.dict.get('Size')||0];if(!Array.isArray(w)||w.length<3||!w.every(x=>x>=0&&x<9))throw Error('xref');
+  const row=w[0]+w[1]+w[2];if(!row)throw Error('xref');let p=0;const num=n=>{let v=0;while(n--)v=v*256+b[p++];return v};
+  for(let i=0;i+1<idx.length;i+=2)for(let k=0;k<idx[i+1]&&p+row<=b.length;k++){const t=w[0]?num(w[0]):1,a=num(w[1]),c=num(w[2]),n=idx[i]+k;if(!this.xref.has(n))this.xref.set(n,t===1?{pos:a,gen:c}:t===2?{pack:a,index:c}:null)}
+  return s.dict}
+
+ // L'oggetto scritto a una posizione: {num, gen, value}, oppure null se lì non comincia un oggetto.
+ parseAt(pos){const b=this.data;if(!(pos>=0&&pos<b.length))return null;const lx=new PdfLexer(b,pos),num=lx.next(),gen=lx.next(),op=lx.next();if(!Number.isInteger(num)||!Number.isInteger(gen)||!(op instanceof PdfOp)||!op.op.startsWith('obj'))return null;
+  if(op.op!=='obj')lx.pos-=op.op.length-3;
+  let value;try{value=lx.next()}catch(e){this.warn('oggetto-illeggibile',num);return {num,gen,value:null}}if(value instanceof PdfOp)value=null;
+  if(value instanceof PdfDict){lx.skip();const p=lx.pos;if(pdfLatin(b,p,p+6)==='stream'){let s=p+6;while(b[s]===32)s++;if(b[s]===13)s++;if(b[s]===10)s++;value=new PdfStream(value,b.subarray(s,this.streamEnd(s,value.get('Length'))),num,gen)}}
+  return {num,gen,value}}
+ // La fine di un flusso: Length vale solo se subito dopo c'è endstream, altrimenti si cerca endstream.
+ streamEnd(s,len){const b=this.data;if(len instanceof PdfRef){const e=this.xref.get(len.num);if(e?.pos>=0){const lx=new PdfLexer(b,e.pos),n=lx.next();lx.next();const o=lx.next();len=n===len.num&&o instanceof PdfOp&&o.op==='obj'?lx.next():null}}
+  if(Number.isInteger(len)&&len>=0&&s+len<=b.length){let p=s+len;while(PDF_CH[b[p]]===1)p++;if(pdfLatin(b,p,p+9)==='endstream')return s+len}
+  let e=pdfFind(b,'endstream',s);if(e<0)e=pdfFind(b,'endobj',s);if(e<0)return b.length;if(e>s&&b[e-1]===10)e--;if(e>s&&b[e-1]===13)e--;return e}
+
+ // Un oggetto dal suo numero. Le promesse restano in memoria: chi chiede due volte lo stesso oggetto ha lo stesso valore.
+ object(num){let p=this.cache.get(num);if(!p){p=this.loadObject(num);this.cache.set(num,p)}return p}
+ async loadObject(num){const e=this.xref.get(num);if(!e)return null;
+  if(e.pack!==undefined)return (await this.pack(e.pack)).get(num)??null;
+  const o=this.parseAt(e.pos);if(o&&o.num===num)return this.crypt?this.crypt.object(o.value,num,o.gen):o.value;
+  if(this.repaired)return null;await this.repair();return this.loadObject(num)}
+ // Gli oggetti di un flusso di oggetti compressi, tutti insieme.
+ pack(num){let p=this.packs.get(num);if(!p){p=this.loadPack(num);this.packs.set(num,p)}return p}
+ async loadPack(num){const e=this.xref.get(num),out=new Map();if(!(e?.pos>=0))return out;const s=this.parseAt(e.pos);if(!(s?.value instanceof PdfStream)||s.num!==num){if(!this.repaired){await this.repair();return this.loadPack(num)}return out}
+  const {bytes:b}=await this.decode(s.value,false),n=s.value.dict.get('N'),first=s.value.dict.get('First'),lx=new PdfLexer(b),list=[];
+  for(let i=0;i<n;i++){const id=lx.next(),at=lx.next();if(!Number.isInteger(id)||!Number.isInteger(at))break;list.push([id,at])}
+  for(const [id,at] of list){try{const v=new PdfLexer(b,first+at).next();out.set(id,v instanceof PdfOp?null:v)}catch(e){this.warn('oggetto-illeggibile',id)}}return out}
+
+ // Ricostruisce l'indice scorrendo il file in cerca di «numero generazione obj». Vince l'ultima definizione.
+ async repair(){if(this.repaired)return;this.repaired=true;this.warn('file-riparato');const b=this.data,found=[],digit=c=>c>=48&&c<=57;this.cache.clear();this.packs.clear();this.xref=new Map();
+  for(let i=pdfFind(b,'obj');i>=0;i=pdfFind(b,'obj',i+3)){let p=i-1;while(p>=0&&PDF_CH[b[p]]===1)p--;let e=p;while(p>=0&&digit(b[p]))p--;if(p===e||e-p>5)continue;let q=p;while(q>=0&&PDF_CH[b[q]]===1)q--;if(q===p)continue;e=q;while(q>=0&&digit(b[q]))q--;if(q===e||e-q>10)continue;
+   const num=Number(pdfLatin(b,q+1,e+1));this.xref.set(num,{pos:q+1,gen:0});found.push([num,q+1])}
+  // Chi ha chiesto la riparazione mette in memoria la sua promessa subito dopo: si toglie, o aspetterebbe sé stessa.
+  await null;this.cache.clear();this.packs.clear();
+  // I flussi di oggetti compressi e i dizionari finali, nell'ordine del file.
+  let root=null,cat=null;const keep=d=>{for(const [k,v] of d.map)if(['Root','Encrypt','ID','Info'].includes(k))this.trailer.map.set(k,v)};
+  for(let i=pdfFind(b,'trailer');i>=0;i=pdfFind(b,'trailer',i+7)){try{const d=new PdfLexer(b,i+7).next();if(d instanceof PdfDict&&d.has('Root')){keep(d);root=d}}catch(e){}}
+  const packs=[];for(const [num,pos] of found){if(this.xref.get(num)?.pos!==pos)continue;const v=this.parseAt(pos)?.value,d=v instanceof PdfStream?v.dict:v;if(!(d instanceof PdfDict))continue;const t=d.get('Type');
+   if(pdfIsName(t,'XRef')&&!root)keep(d);else if(pdfIsName(t,'ObjStm')&&v instanceof PdfStream)packs.push([num,pos]);else if(pdfIsName(t,'Catalog'))cat=new PdfRef(num,0)}
+  if(this.setup&&!this.crypt)await this.setup();
+  for(const [num,pos] of packs)for(const [id] of await this.pack(num)){const e=this.xref.get(id);if(!e||e.pos!==undefined&&e.pos<pos||e.from<pos)this.xref.set(id,{pack:num,index:0,from:pos})}
+  const r=this.trailer.get('Root');if(!((await this.get(r)) instanceof PdfDict&&(await this.get(r)).has('Pages'))){if(!cat)for(const n of this.xref.keys()){const v=await this.object(n);if(v instanceof PdfDict&&pdfIsName(v.get('Type'),'Catalog'))cat=new PdfRef(n,0)}if(cat)this.trailer.map.set('Root',cat)}}
+
+ async get(x){for(let i=0;x instanceof PdfRef;i++){if(i>20)return null;x=await this.object(x.num)}return x??null}
+ // Il valore della prima chiave presente tra quelle date (nome intero, poi abbreviazione).
+ async key(d,...names){if(d instanceof PdfStream)d=d.dict;if(!(d instanceof PdfDict))return null;for(const n of names)if(d.has(n))return this.get(d.get(n));return null}
+ async list(x){x=await this.get(x);return Array.isArray(x)?Promise.all(x.map(v=>this.get(v))):[]}
+ // Decifra e applica i filtri; deep risolve i filtri scritti come riferimenti.
+ async decode(s,deep=true){let d=s.dict;if(deep){d=new PdfDict(new Map(d.map));for(const k of ['Filter','F','DecodeParms','DP'])if(d.has(k)){let v=await this.get(d.get(k));if(Array.isArray(v))v=await this.list(v);const open=async p=>{if(!(p instanceof PdfDict))return p;const m=new Map();for(const [n,x] of p.map)m.set(n,n==='JBIG2Globals'?x:await this.get(x));return new PdfDict(m)};d.map.set(k,Array.isArray(v)?await Promise.all(v.map(open)):await open(v))}}
+  const bytes=this.crypt&&s.num>=0?await this.crypt.stream(s):s.bytes;return pdfDecode(new PdfStream(d,bytes),(c,x)=>this.warn(c,x),{limits:this.limits})}
+ async stream(x){const s=await this.get(x);return s instanceof PdfStream?(await this.decode(s)).bytes:new Uint8Array(0)}
+
+ async readPages(){const out=[],seen=new Set(),root=await this.get(this.trailer.get('Root')),KEYS=['Resources','MediaBox','CropBox','Rotate'];
+  const walk=async(x,up,deep)=>{const d=await this.get(x);if(!(d instanceof PdfDict)||deep>this.limits.depth||out.length>=2e5)return;const v={...up};for(const k of KEYS)if(d.has(k))v[k]=d.get(k);
+   if(d.has('Kids')&&!pdfIsName(d.get('Type'),'Page')){if(seen.has(d))return;seen.add(d);for(const k of pdfList(await this.get(d.get('Kids'))))await walk(k,v,deep+1)}
+   else if(!pdfIsName(d.get('Type'),'Pages'))out.push(await this.pageOf(x instanceof PdfRef?x:null,d,v))};
+  await walk(await this.key(root,'Pages')&&root.get('Pages'),{},0);return out}
+ async pageOf(ref,dict,v){const media=await this.box(v.MediaBox)||[0,0,595,842],crop=await this.box(v.CropBox);let box=media;
+  if(crop){const c=[Math.max(media[0],crop[0]),Math.max(media[1],crop[1]),Math.min(media[2],crop[2]),Math.min(media[3],crop[3])];if(c[2]-c[0]>.01&&c[3]-c[1]>.01)box=c}
+  const rot=await this.get(v.Rotate),res=await this.get(v.Resources);return {ref,dict,box,rotate:typeof rot==='number'?((Math.round(rot/90)*90)%360+360)%360:0,resources:res instanceof PdfDict?res:new PdfDict()}}
+ async box(x){const a=await this.list(x);if(a.length<4||!a.slice(0,4).every(n=>typeof n==='number'))return null;const b=[Math.min(a[0],a[2]),Math.min(a[1],a[3]),Math.max(a[0],a[2]),Math.max(a[1],a[3])];return b[2]-b[0]>.01&&b[3]-b[1]>.01?b:null}
+ async loosePages(){const out=[];for(const n of [...this.xref.keys()].sort((a,b)=>a-b)){const d=await this.object(n);if(!(d instanceof PdfDict)||!pdfIsName(d.get('Type'),'Page'))continue;
+   const v={},seen=new Set();for(let p=d;p instanceof PdfDict&&!seen.has(p);p=await this.key(p,'Parent')){seen.add(p);for(const k of ['Resources','MediaBox','CropBox','Rotate'])if(!(k in v)&&p.has(k))v[k]=p.get(k)}out.push(await this.pageOf(new PdfRef(n,0),d,v))}return out}
+}
+// Apre un PDF. Errori con code: non-pdf, password, cifratura-non-disponibile, senza-pagine.
+async function pdfOpen(bytes,{password='',limits={}}={}){const doc=new PdfDoc(bytes,limits);
+ try{await doc.readXref()}catch(e){await doc.repair()}
+ if(!doc.xref.size)throw pdfError('non-pdf','Il file non è un PDF');
+ try{doc.pages=await doc.readPages()}catch(e){if(e.code)throw e}
+ if(!doc.pages.length&&!doc.repaired){await doc.repair();doc.pages=await doc.readPages()}
+ if(!doc.pages.length)doc.pages=await doc.loosePages();
+ if(!doc.pages.length)throw pdfError('senza-pagine','Il PDF non contiene pagine');return doc}

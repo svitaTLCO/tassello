@@ -59,3 +59,17 @@ export function makePdf(objs, { trailer = '/Root 1 0 R', head = '%PDF-1.7\n%\xe2
 export const onePage = (content, res = '', extra = {}, page = '/MediaBox[0 0 200 200]') => ({
   1: '<</Type/Catalog/Pages 2 0 R>>', 2: '<</Type/Pages/Kids[3 0 R]/Count 1>>',
   3: `<</Type/Page/Parent 2 0 R${page}/Contents 4 0 R/Resources<<${res}>>>>`, 4: { s: content }, ...extra });
+
+// Lo stesso con la xref a flusso e, in pack, gli oggetti da mettere in un flusso di oggetti compressi (numero 50).
+export function makePdfX(objs, pack, { trailer = '/Root 1 0 R', deflate, cipher = x => x } = {}) {
+  const inner = Object.entries(pack), heads = []; let body = '';
+  for (const [n, o] of inner) { heads.push(n, body.length); body += o + ' '; }
+  const head = heads.join(' ') + ' ', all = { ...objs, 50: { d: `/Type/ObjStm/N ${inner.length}/First ${head.length}/Filter/FlateDecode`, s: cipher(deflate(Buffer.from(head + body, 'latin1')), 50) } };
+  const base = Buffer.from(makePdf(all)), text = latin(base), cut = text.lastIndexOf('xref\n', text.lastIndexOf('trailer')), file = base.subarray(0, cut), rows = [], size = 52;
+  for (let n = 0; n < size; n++) {
+    const k = inner.findIndex(([m]) => +m === n), m = new RegExp(`(?:^|\\n)${n} 0 obj\\n`).exec(text);
+    rows.push(...(k >= 0 ? [2, 0, 0, 50, k] : n === 51 ? [1, cut >> 16, cut >> 8 & 255, cut & 255, 0] : m ? (p => [1, p >> 16, p >> 8 & 255, p & 255, 0])(m.index + (m[0][0] === '\n' ? 1 : 0)) : [0, 0, 0, 0, 0]));
+  }
+  const data = deflate(Buffer.from(rows));
+  return bytes(latin(file) + `51 0 obj\n<</Type/XRef/W[1 3 1]/Size ${size}${trailer}/Filter/FlateDecode/Length ${data.length}>>\nstream\n${latin(data)}\nendstream\nendobj\nstartxref\n${cut}\n%%EOF\n`);
+}
