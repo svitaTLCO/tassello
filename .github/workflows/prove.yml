@@ -34,5 +34,8 @@ jobs:
       - name: Prove delle misure di Impagina
         run: node ufficio/prove/misure.mjs
 
+      - name: Prove del motore PDF
+        run: for f in ufficio/prove/pdf-*.mjs; do case "$f" in */pdf-base.mjs|*/pdf-pagina.mjs) continue;; esac; node "$f" || exit 1; done
+
       - name: Controlla che le build non abbiano toccato i file pubblicati
         run: git diff --exit-code -- docs/
