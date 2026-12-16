@@ -145,7 +145,7 @@ function pdfType1(b){if(b[0]===128){const parts=[];for(let p=0;b[p]===128&&b[p+1
  return {kind:'type1',matrix:mt?.length===6&&mt.every(Number.isFinite)&&mt[0]?mt:[.001,0,0,.001,0,0],glyphCount:list.length,cid:false,builtin,nameAt:g=>names[g],cmap:()=>null,byName:n=>byN.get(n)??-1,byCid:c=>c,adv:g=>{if(!wide.has(g)&&list[g])draw(g);return wide.get(g)??null},glyph:g=>draw(g)}}
 
 // Dal nome di un glifo al testo. Le lettere accentate si compongono dal nome (A + grave), il resto è in elenco.
-const PDF_MARKS={acute:'́',grave:'̀',circumflex:'̂',dieresis:'̈',tilde:'̃',ring:'̊',caron:'̌',cedilla:'̧',commaaccent:'̧',macron:'̄',breve:'̆',ogonek:'̨',dotaccent:'̇',hungarumlaut:'̋',dotbelow:'̣',hookabove:'̉'};
+const PDF_MARKS={__proto__:null,acute:'́',grave:'̀',circumflex:'̂',dieresis:'̈',tilde:'̃',ring:'̊',caron:'̌',cedilla:'̧',commaaccent:'̧',macron:'̄',breve:'̆',ogonek:'̨',dotaccent:'̇',hungarumlaut:'̋',dotbelow:'̣',hookabove:'̉'};
 const PDF_NAMES=(()=>{const m=new Map(),add=(names,text)=>{const t=[...text];names.split(' ').forEach((n,i)=>m.set(n,t[i]))};
  add('space exclam quotedbl numbersign dollar percent ampersand quotesingle parenleft parenright asterisk plus comma hyphen period slash '+PDF_DIGITS+' colon semicolon less equal greater question at bracketleft backslash bracketright asciicircum underscore grave braceleft bar braceright asciitilde',' !"#$%&\'()*+,-./0123456789:;<=>?@[\\]^_`{|}~');
  add('nbspace exclamdown cent sterling currency yen brokenbar section dieresis copyright ordfeminine guillemotleft logicalnot sfthyphen registered macron degree plusminus twosuperior threesuperior acute mu paragraph periodcentered cedilla onesuperior ordmasculine guillemotright onequarter onehalf threequarters questiondown AE Eth multiply Oslash Thorn germandbls ae eth divide oslash thorn',' ¡¢£¤¥¦§¨©ª«¬-®¯°±²³´µ¶·¸¹º»¼½¾¿ÆÐ×ØÞßæð÷øþ');
@@ -170,7 +170,7 @@ function pdfGlyphText(n){if(!n||n==='.notdef')return '';let t=PDF_NAMES.get(n);i
 const PDF_TEXT_NAME=(()=>{const m=new Map();for(const [n,t] of PDF_NAMES)if(!m.has(t))m.set(t,n);for(const b of 'AEIOUYaeiouyCcDdGgHhJjKkLlNnRrSsTtWwZz')for(const k of Object.keys(PDF_MARKS)){const t=(b+PDF_MARKS[k]).normalize('NFC');if(t.length===1&&!m.has(t))m.set(t,b+k)}return m})();
 const pdfNameOf=t=>/^[A-Za-z]$/.test(t)?t:PDF_TEXT_NAME.get(t)||'';
 const PDF_WINANSI=Array.from({length:256},(_,c)=>c<32?'':c===0xA0?'space':c===0xAD?'hyphen':pdfNameOf(new TextDecoder('windows-1252').decode(Uint8Array.of(c)))||(c>126?'bullet':''));
-const PDF_ENCODINGS={WinAnsiEncoding:PDF_WINANSI,MacRomanEncoding:PDF_MACROMAN,StandardEncoding:PDF_STANDARD};
+const PDF_ENCODINGS={__proto__:null,WinAnsiEncoding:PDF_WINANSI,MacRomanEncoding:PDF_MACROMAN,StandardEncoding:PDF_STANDARD};
 const pdfAt=(parts)=>{const t=Array(256).fill('');for(const [c,s] of parts)[...s].forEach((x,i)=>{if(x!=='\0')t[c+i]=x});return t},pdfRun=(a,n)=>Array.from({length:n},(_,i)=>String.fromCharCode(a+i)).join('');
 // I caratteri di Symbol e ZapfDingbats quando il font non è incorporato.
 const PDF_SYMBOL=pdfAt([[32,' !∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_‾αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼'],[160,'€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…⏐⎯↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪\0〉∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭']]);

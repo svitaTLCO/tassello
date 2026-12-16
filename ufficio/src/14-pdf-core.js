@@ -153,7 +153,7 @@ class PdfDoc{
   await walk(await this.key(root,'Pages')&&root.get('Pages'),{},0);return out}
  async pageOf(ref,dict,v){const media=await this.box(v.MediaBox)||[0,0,595,842],crop=await this.box(v.CropBox);let box=media;
   if(crop){const c=[Math.max(media[0],crop[0]),Math.max(media[1],crop[1]),Math.min(media[2],crop[2]),Math.min(media[3],crop[3])];if(c[2]-c[0]>.01&&c[3]-c[1]>.01)box=c}
-  const rot=await this.get(v.Rotate),res=await this.get(v.Resources);return {ref,dict,box,rotate:typeof rot==='number'?((Math.round(rot/90)*90)%360+360)%360:0,resources:res instanceof PdfDict?res:new PdfDict()}}
+  const rot=await this.get(v.Rotate),res=await this.get(v.Resources);return {ref,dict,box,limit:this.limits.canvas,rotate:typeof rot==='number'?((Math.round(rot/90)*90)%360+360)%360:0,resources:res instanceof PdfDict?res:new PdfDict()}}
  async box(x){const a=await this.list(x);if(a.length<4||!a.slice(0,4).every(n=>typeof n==='number'))return null;const b=[Math.min(a[0],a[2]),Math.min(a[1],a[3]),Math.max(a[0],a[2]),Math.max(a[1],a[3])];return b[2]-b[0]>.01&&b[3]-b[1]>.01?b:null}
  async loosePages(){const out=[];for(const n of [...this.xref.keys()].sort((a,b)=>a-b)){const d=await this.object(n);if(!(d instanceof PdfDict)||!pdfIsName(d.get('Type'),'Page'))continue;
    const v={},seen=new Set();for(let p=d;p instanceof PdfDict&&!seen.has(p);p=await this.key(p,'Parent')){seen.add(p);for(const k of ['Resources','MediaBox','CropBox','Rotate'])if(!(k in v)&&p.has(k))v[k]=p.get(k)}out.push(await this.pageOf(new PdfRef(n,0),d,v))}return out}

@@ -1,7 +1,7 @@
 // Motore PDF, filtri: Flate (del browser, con un decompressore nostro per i dati rovinati), LZW, ASCII85, ASCIIHex,
 // RunLength e predittori. I filtri delle immagini (JPEG, JPEG 2000, CCITT, JBIG2) fermano la catena: li apre chi disegna.
-const PDF_FILTER_SHORT={Fl:'FlateDecode',LZW:'LZWDecode',A85:'ASCII85Decode',AHx:'ASCIIHexDecode',RL:'RunLengthDecode',CCF:'CCITTFaxDecode',DCT:'DCTDecode'};
-const PDF_IMAGE_FILTERS={DCTDecode:'jpeg',JPXDecode:'jpx',CCITTFaxDecode:'ccitt',JBIG2Decode:'jbig2'};
+const PDF_FILTER_SHORT={__proto__:null,Fl:'FlateDecode',LZW:'LZWDecode',A85:'ASCII85Decode',AHx:'ASCIIHexDecode',RL:'RunLengthDecode',CCF:'CCITTFaxDecode',DCT:'DCTDecode'};
+const PDF_IMAGE_FILTERS={__proto__:null,DCTDecode:'jpeg',JPXDecode:'jpx',CCITTFaxDecode:'ccitt',JBIG2Decode:'jbig2'};
 const pdfList=v=>v==null?[]:Array.isArray(v)?v:[v];
 // Byte in crescita con un tetto: oltre il tetto full diventa vero e il resto si scarta.
 class PdfSink{constructor(limit,size=4096){this.limit=limit;this.a=new Uint8Array(Math.min(limit,Math.max(64,size)));this.n=0;this.full=false}
