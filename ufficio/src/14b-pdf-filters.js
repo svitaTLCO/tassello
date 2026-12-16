@@ -75,11 +75,11 @@ function pdfRunSink(b,limit=PDF_LIMITS.stream){const out=new PdfSink(limit,b.len
 const pdfRunLength=b=>pdfRunSink(b).bytes();
 
 // Predittori TIFF (2) e PNG (da 10): ogni riga ricostruita da quella sopra e dai campioni a sinistra.
-function pdfPredictor(b,{Predictor:kind,Colors:col,BitsPerComponent:bpc,Columns:w}){if(!(col>0&&bpc>0&&w>0))return b;const bpp=Math.max(1,col*bpc>>3),row=Math.ceil(col*bpc*w/8);
+function pdfPredictor(b,{Predictor:kind,Colors:col,BitsPerComponent:bpc,Columns:w}){if(!(col>0&&col<=256&&bpc>0&&bpc<=16&&w>0))return b;const bpp=Math.max(1,col*bpc>>3),row=Math.max(1,Math.min(b.length,Math.ceil(col*bpc*w/8)));
  if(kind===2){const o=Uint8Array.from(b);for(let r=0;r<o.length;r+=row){const e=Math.min(o.length,r+row);
    if(bpc===8)for(let i=r+col;i<e;i++)o[i]+=o[i-col];
    else if(bpc===16)for(let i=r+2*col;i+1<e;i+=2){const v=(o[i]<<8|o[i+1])+(o[i-2*col]<<8|o[i-2*col+1]);o[i]=v>>8;o[i+1]=v}
-   else{const left=new Uint8Array(col),m=(1<<bpc)-1;let bit=0;for(let x=0;x<w;x++)for(let c=0;c<col;c++,bit+=bpc){const at=r+(bit>>3),sh=8-bpc-(bit&7);if(at>=e)break;left[c]=left[c]+(o[at]>>sh&m)&m;o[at]=o[at]&~(m<<sh)|left[c]<<sh}}}return o}
+   else{const left=new Uint8Array(col),m=(1<<bpc)-1;let bit=0;for(let x=0;x<w&&r+(bit>>3)<e;x++)for(let c=0;c<col;c++,bit+=bpc){const at=r+(bit>>3),sh=8-bpc-(bit&7);if(at>=e)break;left[c]=left[c]+(o[at]>>sh&m)&m;o[at]=o[at]&~(m<<sh)|left[c]<<sh}}}return o}
  if(kind<10)return b;const rows=Math.ceil(b.length/(row+1)),o=new Uint8Array(rows*row);let end=0;
  for(let y=0;y<rows;y++){const s=y*(row+1),t=b[s],d=y*row,n=Math.min(row,b.length-s-1);end=d+n;
   for(let i=0;i<n;i++){const v=b[s+1+i],a=i>=bpp?o[d+i-bpp]:0,u=y?o[d+i-row]:0;
@@ -154,22 +154,27 @@ const pdfLog2=n=>{let k=0;while(2**k<n)k++;return k};
 const PDF_JB_GEN=[{rows:[[4,1,3],[11,2,2]],size:16,at:[4,10,11,15],def:'3,-1,-3,-1,2,-2,-2,-2',typ:0x9B25},{rows:[[3,1,3],[9,2,2]],size:13,at:[3],def:'3,-1',typ:0x795},{rows:[[2,1,2],[7,2,1]],size:10,at:[2],def:'2,-1',typ:0xE5},{rows:[[4,1,2]],size:10,at:[4],def:'2,-1',typ:0x195}];
 
 class PdfJbig2{
- constructor(hint,warn){this.hint=hint;this.warn=warn;this.segs=new Map();this.page=null}
+ constructor(hint,warn){this.hint=hint;this.warn=warn;this.left=25e7;this.segs=new Map();this.page=null}
  read(b){let p=0;const u32=i=>((b[i]<<24|b[i+1]<<16|b[i+2]<<8|b[i+3])>>>0);if(b[0]===0x97&&b[1]===0x4A&&b[2]===0x42)p=b[8]&2?9:13;
   while(p+11<=b.length){const num=u32(p),flags=b[p+4];p+=5;let n=b[p]>>5;if(n===7){n=u32(p)&0x1FFFFFFF;p+=4+((n+8)>>3)}else p++;if(n>b.length)throw Error('JBIG2');const size=num<=256?1:num<=65536?2:4,refs=[];
    for(;n--;p+=size)refs.push(size===1?b[p]:size===2?b[p]<<8|b[p+1]:u32(p));p+=flags&64?4:1;let len=u32(p);p+=4;const s={num,type:flags&63,b,p,refs:refs.map(r=>this.segs.get(r)).filter(Boolean)};
    if(len===0xFFFFFFFF){const mmr=b[p+17]&1,a=mmr?0:255,z=mmr?0:0xAC;let e=p+18;while(e+1<b.length&&!(b[e]===a&&b[e+1]===z))e++;len=e+6-p;s.rows=u32(e+2);s.end=e+2}else s.end=Math.min(b.length,p+len);
    if(s.type===51)return;try{this.segment(s)}catch(e){if(e.big){this.warn('immagine-troppo-grande');return}this.warn('immagine-incompleta')}p+=len}}
+ // Il lavoro di un'immagine ha un tetto: pochi byte possono chiedere miliardi di punti.
+ cost(n){if((this.left-=n)<0)throw Error('JBIG2 troppo lavoro')}
+ map(w,h){const m=pdfMap(w,h);this.cost(m.d.length);return m}
+ put(p,m,x,y,op){this.cost(m.d.length+16);pdfStamp(p,m,x,y,op)}
  u32(s){const b=s.b,p=s.p;s.p+=4;return (b[p]<<24|b[p+1]<<16|b[p+2]<<8|b[p+3])>>>0}
  u16(s){s.p+=2;return s.b[s.p-2]<<8|s.b[s.p-1]}
+ joined(s){for(const r of s.refs)this.cost(r.symbols?.length||0);return s.refs.flatMap(r=>r.symbols||[])}
  near(s,n){const o=[];while(n--)o.push(s.b[s.p++]<<24>>24);return o}
  region(s){const r={w:this.u32(s),h:this.u32(s),x:this.u32(s)|0,y:this.u32(s)|0,op:s.b[s.p++]&7};if(s.rows!==undefined)r.h=Math.min(r.h,s.rows);return r}
- segment(s){const t=s.type;if(t===48){const w=this.u32(s),h=this.u32(s);s.p+=8;const f=s.b[s.p],open=h===0xFFFFFFFF;this.page={...pdfMap(w,open?this.hint:h),open,fill:f>>2&1};if(this.page.fill)this.page.d.fill(1);return}
+ segment(s){const t=s.type;if(t===48){const w=this.u32(s),h=this.u32(s);s.p+=8;const f=s.b[s.p],open=h===0xFFFFFFFF;this.page={...this.map(w,open?this.hint:h),open,fill:f>>2&1};if(this.page.fill)this.page.d.fill(1);return}
   if(t===0)return this.symbols(s);if(t===53)return this.table(s);if(t===16)return this.patterns(s);
   const kind=t>=4&&t<=7?'text':t>=20&&t<=23?'halftone':t>=36&&t<=39?'generic':t>=40&&t<=43?'refined':'';if(!kind)return;
   // Una regione interrotta a metà si tiene: quello che è già uscito si vede.
-  const r=this.region(s),m=pdfMap(r.w,r.h);try{this[kind](s,r,m)}finally{if(t===4||t===20||t===36||t===40)this.segs.set(s.num,{bitmap:m});else this.stamp(m,r)}}
- stamp(m,r){const p=this.page;if(!p)throw Error('JBIG2 senza pagina');if(p.open&&r.y+m.h>p.h){const n=pdfMap(p.w,r.y+m.h);if(p.fill)n.d.fill(1);n.d.set(p.d);p.d=n.d;p.h=n.h}pdfStamp(p,m,r.x,r.y,r.op)}
+  const r=this.region(s),m=this.map(r.w,r.h);try{this[kind](s,r,m)}finally{if(t===4||t===20||t===36||t===40)this.segs.set(s.num,{bitmap:m});else this.stamp(m,r)}}
+ stamp(m,r){const p=this.page;if(!p)throw Error('JBIG2 senza pagina');if(p.open&&r.y+m.h>p.h){const n=this.map(p.w,r.y+m.h);if(p.fill)n.d.fill(1);n.d.set(p.d);p.d=n.d;p.h=n.h}this.put(p,m,r.x,r.y,r.op)}
  generic(s,r,m){const f=s.b[s.p++],t=f>>1&3;if(f&1){this.mmr(s.b,s.p,s.end,m);return}const at=this.near(s,t?2:8);this.raster(new PdfArith(s.b,s.p,s.end),new Uint8Array(65536),m,t,at,f&8)}
  mmr(b,p,end,m){const f=new PdfFax(b,m.w,p,end);let ref=[];for(let y=0;y<m.h;y++){const cur=[];if(!f.row2(ref,cur))throw Error('JBIG2 MMR');pdfFaxPaint(cur,m.w,(a,z)=>m.d.fill(1,y*m.w+a,y*m.w+z));ref=cur}if(f.peek(12)===1)f.p+=24;return f.p+7>>3}
  // Regione generica: il contesto scorre lungo la riga, entra un punto nuovo per ciascuna delle righe sopra.
@@ -179,11 +184,11 @@ class PdfJbig2{
    for(let x=0;x<w;x++){if(y>0&&x+e1<w)c|=d[u+x+e1]<<s1;if(r2&&y>1&&x+e2<w)c|=d[v+x+e2]<<s2;let k=c;if(own){k&=wipe;for(let i=0;i<g.at.length;i++)k|=px(x+at[2*i],y+at[2*i+1])<<g.at[i]}
     const p=skip&&skip[o+x]?0:ar.bit(cx,k);d[o+x]=p;c=c<<1&keep|p}}}
  // Raffinamento: m si ricava dall'immagine r spostata di (dx,dy).
- refine(ar,cx,m,r,dx,dy,t,at,typical){const {w,h,d}=m,G=(x,y)=>x>=0&&x<w&&y>=0&&y<h?d[y*w+x]:0,R=(x,y)=>{x-=dx;y-=dy;return x>=0&&x<r.w&&y>=0&&y<r.h?r.d[y*r.w+x]:0};let ltp=0;
+ refine(ar,cx,m,r,dx,dy,t,at,typical){if(typical)this.warn('immagine-incerta');const {w,h,d}=m,G=(x,y)=>x>=0&&x<w&&y>=0&&y<h?d[y*w+x]:0,R=(x,y)=>{x-=dx;y-=dy;return x>=0&&x<r.w&&y>=0&&y<r.h?r.d[y*r.w+x]:0};let ltp=0;
   for(let y=0;y<h;y++){if(typical)ltp^=ar.bit(cx,t?0x80:0x100);
    for(let x=0;x<w;x++){const v=R(x,y),a=R(x+1,y+1),b=R(x,y+1),c=R(x+1,y),e=R(x-1,y),f=R(x,y-1);if(ltp&&a===v&&b===v&&c===v&&e===v&&f===v&&R(x-1,y+1)===v&&R(x+1,y-1)===v&&R(x-1,y-1)===v){d[y*w+x]=v;continue}
     const near=G(x-1,y)|G(x+1,y-1)<<1|G(x,y-1)<<2;d[y*w+x]=ar.bit(cx,t?near|G(x-1,y-1)<<3|a<<4|b<<5|c<<6|v<<7|e<<8|f<<9:near|G(x+at[0],y+at[1])<<3|a<<4|b<<5|R(x-1,y+1)<<6|c<<7|v<<8|e<<9|R(x+1,y-1)<<10|f<<11|R(x+at[2],y+at[3])<<12)}}}
- refined(s,r,m){const f=s.b[s.p++],at=f&1?null:this.near(s,4),from=s.refs.find(x=>x.bitmap)?.bitmap;let ref=from;if(!ref){if(!this.page)throw Error('JBIG2');ref=pdfMap(r.w,r.h);for(let y=0;y<r.h;y++)for(let x=0;x<r.w;x++)if(x+r.x<this.page.w&&y+r.y<this.page.h)ref.d[y*r.w+x]=this.page.d[(y+r.y)*this.page.w+x+r.x];r.op=4}
+ refined(s,r,m){const f=s.b[s.p++],at=f&1?null:this.near(s,4),from=s.refs.find(x=>x.bitmap)?.bitmap;let ref=from;if(!ref){if(!this.page)throw Error('JBIG2');ref=this.map(r.w,r.h);for(let y=0;y<r.h;y++)for(let x=0;x<r.w;x++)if(x+r.x<this.page.w&&y+r.y<this.page.h)ref.d[y*r.w+x]=this.page.d[(y+r.y)*this.page.w+x+r.x];r.op=4}
   this.refine(new PdfArith(s.b,s.p,s.end),new Uint8Array(8192),m,ref,0,0,f&1,at,f&2)}
  // Da dove escono i numeri: interi aritmetici (un contesto per nome) oppure codici di Huffman (una tabella per nome).
  numbers(ar,cx){const get=name=>{const c=cx[name]=cx[name]||new Uint8Array(512);let prev=1;const bit=()=>{const d=ar.bit(c,prev);prev=prev<256?prev<<1|d:(prev<<1|d)&511|256;return d},bits=n=>{let v=0;while(n--)v=v*2+bit();return v};
@@ -193,22 +198,22 @@ class PdfJbig2{
  pick(s){const own=s.refs.filter(x=>x.table).map(x=>x.table);return (v,list)=>{if(v<list.length)return pdfJbTable(list[v]);const t=own.shift();if(!t)throw Error('JBIG2 tabella');return t}}
  table(s){const f=s.b[s.p++],lo=this.u32(s)|0,hi=this.u32(s)|0,r=new PdfBits(s.b,s.p,s.end),ps=(f>>1&7)+1,rs=(f>>4&7)+1,l=[];let v=lo;while(v<hi){const p=r.bits(ps),n=r.bits(rs);l.push([v,p,n]);v+=2**n}l.push([lo-1,r.bits(ps),32,-1]);l.push([v,r.bits(ps),32,1]);if(f&1)l.push([null,r.bits(ps)]);this.segs.set(s.num,{table:pdfPrefix(l)})}
  // Dizionario di simboli: piccole immagini raggruppate per altezza, nuove o ricavate da altre.
- symbols(s){const f=this.u16(s),huff=f&1,agg=f&2,t=f>>10&3,rt=f>>12&1,at=huff?null:this.near(s,t?2:8),rat=agg&&!rt?this.near(s,4):null,nOut=this.u32(s),nNew=this.u32(s),all=s.refs.flatMap(r=>r.symbols||[]),nIn=all.length,last=s.refs.filter(r=>r.cx).at(-1);if(nNew>1e6||nOut>1e6)throw Error('JBIG2');
+ symbols(s){const f=this.u16(s),huff=f&1,agg=f&2,t=f>>10&3,rt=f>>12&1,at=huff?null:this.near(s,t?2:8),rat=agg&&!rt?this.near(s,4):null,nOut=this.u32(s),nNew=this.u32(s),all=this.joined(s),nIn=all.length,last=s.refs.filter(r=>r.cx).at(-1);if(nNew>1e6||nOut>1e6)throw Error('JBIG2');
   const cx={};if(f&256&&last){cx.GB=last.cx.GB?.slice();cx.GR=last.cx.GR?.slice()}cx.GB=cx.GB||new Uint8Array(65536);cx.GR=cx.GR||new Uint8Array(8192);let src,bits;
   if(huff){const pick=this.pick(s),T={DH:pick(f>>2&3,[4,5]),DW:pick(f>>4&3,[2,3]),BM:pick(f>>6&1,[1]),AI:pick(f>>7&1,[1]),EX:pdfJbTable(1),RDX:pdfJbTable(15),RDY:pdfJbTable(15),RS:pdfJbTable(1)};bits=new PdfBits(s.b,s.p,s.end);src=this.coded(bits,T)}else src=this.numbers(new PdfArith(s.b,s.p,s.end),cx);
   const len=Math.max(huff?1:0,pdfLog2(nIn+nNew));let h=0;
-  while(all.length<nIn+nNew){h+=src.int('DH');let w=0,sum=0;const wide=[];for(;;){const dw=src.int('DW');if(dw===null)break;if(all.length+wide.length>=nIn+nNew)throw Error('JBIG2');w+=dw;sum+=w;if(huff&&!agg){wide.push(w);continue}
-    const m=pdfMap(w,h);if(!agg)this.raster(src.ar,cx.GB,m,t,at,0);
+  while(all.length<nIn+nNew){this.cost(16);h+=src.int('DH');let w=0,sum=0;const wide=[];for(;;){const dw=src.int('DW');if(dw===null)break;if(all.length+wide.length>=nIn+nNew)throw Error('JBIG2');w+=dw;sum+=w;if(huff&&!agg){wide.push(w);continue}
+    const m=this.map(w,h);if(!agg)this.raster(src.ar,cx.GB,m,t,at,0);
     else{const n=src.int('AI');if(n===1){const id=src.id(len),dx=src.int('RDX'),dy=src.int('RDY');this.fix(src,cx.GR,m,all[id],dx,dy,rt,rat)}
      else this.write(src,m,all,{count:n,len,refine:true,strips:1,corner:1,op:0,ds:0,rt,rat,cx,tables:huff?{FS:6,DS:8,DT:11,RDW:15,RDH:15,RDX:15,RDY:15,RS:1}:null})}
     all.push(m)}
-   if(huff&&!agg){const size=src.int('BM'),m=pdfMap(sum,h),p=bits.align();if(size){this.mmr(s.b,p,Math.min(s.end,p+size),m);bits.p=(p+size)*8}else{const r=new PdfBits(s.b,p,s.end);for(let y=0;y<h;y++){for(let x=0;x<sum;x++)m.d[y*sum+x]=r.bit();r.align()}bits.p=r.p}
-    let x0=0;for(const w of wide){const o=pdfMap(w,h);for(let y=0;y<h;y++)o.d.set(m.d.subarray(y*sum+x0,y*sum+x0+w),y*w);x0+=w;all.push(o)}}}
-  const out=[];for(let i=0,on=false;i<all.length;on=!on){const n=src.int('EX');if(!(n>=0)||i+n>all.length)throw Error('JBIG2');if(on)out.push(...all.slice(i,i+n));i+=n;if(!n&&on&&!out.length&&i)break}
+   if(huff&&!agg){const size=src.int('BM'),m=this.map(sum,h),p=bits.align();if(size){this.mmr(s.b,p,Math.min(s.end,p+size),m);bits.p=(p+size)*8}else{const r=new PdfBits(s.b,p,s.end);for(let y=0;y<h;y++){for(let x=0;x<sum;x++)m.d[y*sum+x]=r.bit();r.align()}bits.p=r.p}
+    let x0=0;for(const w of wide){const o=this.map(w,h);for(let y=0;y<h;y++)o.d.set(m.d.subarray(y*sum+x0,y*sum+x0+w),y*w);x0+=w;all.push(o)}}}
+  const out=[];for(let i=0,on=false;i<all.length;on=!on){this.cost(16);const n=src.int('EX');if(!(n>=0)||i+n>all.length)throw Error('JBIG2');if(on)out.push(...all.slice(i,i+n));i+=n;if(!n&&on&&!out.length&&i)break}
   this.segs.set(s.num,{symbols:out,cx:f&512?cx:null})}
  // Un simbolo raffinato; con Huffman i suoi dati aritmetici stanno in un blocco a parte, lungo quanto dice il file.
  fix(src,gr,m,from,dx,dy,rt,rat){if(!from)throw Error('JBIG2');if(src.ar)return this.refine(src.ar,gr,m,from,dx,dy,rt,rat);const n=src.int('RS'),p=src.bits.align();this.refine(new PdfArith(src.bits.b,p,n?p+n:src.bits.end>>3),gr,m,from,dx,dy,rt,rat);src.bits.p=(p+n)*8}
- text(s,r,m){const f=this.u16(s),huff=f&1,rf=f&2,hf=huff?this.u16(s):0,rt=f>>15&1,rat=rf&&!rt?this.near(s,4):null,count=this.u32(s),syms=s.refs.flatMap(x=>x.symbols||[]),cx={GR:new Uint8Array(8192)};let src;if(f>>9&1)m.d.fill(1);
+ text(s,r,m){const f=this.u16(s),huff=f&1,rf=f&2,hf=huff?this.u16(s):0,rt=f>>15&1,rat=rf&&!rt?this.near(s,4):null,count=this.u32(s),syms=this.joined(s),cx={GR:new Uint8Array(8192)};let src;if(f>>9&1)m.d.fill(1);
   if(huff){const pick=this.pick(s),T={FS:pick(hf&3,[6,7]),DS:pick(hf>>2&3,[8,9,10]),DT:pick(hf>>4&3,[11,12,13]),RDW:pick(hf>>6&3,[14,15]),RDH:pick(hf>>8&3,[14,15]),RDX:pick(hf>>10&3,[14,15]),RDY:pick(hf>>12&3,[14,15]),RS:pick(hf>>14&1,[1])},bits=new PdfBits(s.b,s.p,s.end);
    const runs=pdfPrefix(Array.from({length:35},(_,i)=>[i,bits.bits(4)])),lens=[];while(lens.length<syms.length){const c=bits.code(runs)[0];if(c<32)lens.push(c);else{const v=c===32?lens.at(-1)||0:0;for(let n=c===32?3+bits.bits(2):c===33?3+bits.bits(3):11+bits.bits(7);n--;)lens.push(v)}}
    bits.align();src=this.coded(bits,T,pdfPrefix(lens.slice(0,syms.length).map((n,i)=>[i,n])))}else src=this.numbers(new PdfArith(s.b,s.p,s.end),cx);
@@ -216,16 +221,16 @@ class PdfJbig2{
  // Scrive count simboli su m. Angoli: 0 in basso a sinistra, 1 in alto a sinistra, 2 in basso a destra, 3 in alto a destra.
  write(src,m,syms,o){if(o.tables){const T={};for(const k in o.tables)T[k]=pdfJbTable(o.tables[k]);src=this.coded(src.bits,T)}let t=-src.int('DT')*o.strips,first=0,n=0;const right=o.corner>1,low=!(o.corner&1);
   while(n<o.count){t+=src.int('DT')*o.strips;first+=src.int('FS');let s=first;for(;;){const dt=o.strips===1?0:src.bits?src.bits.bits(o.log):src.int('IT'),id=src.id(o.len);let g=syms[id];
-    if(o.refine&&src.flag()){const dw=src.int('RDW'),dh=src.int('RDH'),dx=src.int('RDX'),dy=src.int('RDY');if(!g)throw Error('JBIG2');const q=pdfMap(g.w+dw,g.h+dh);this.fix(src,o.cx.GR,q,g,(dw>>1)+dx,(dh>>1)+dy,o.rt,o.rat);g=q}if(!g)throw Error('JBIG2');
-    const span=(o.trans?g.h:g.w)-1,before=o.trans?low:right,y=t+dt;if(before)s+=span;pdfStamp(m,g,(o.trans?y:s)-(right?g.w-1:0),(o.trans?s:y)-(low?g.h-1:0),o.op);if(!before)s+=span;
+    if(o.refine&&src.flag()){const dw=src.int('RDW'),dh=src.int('RDH'),dx=src.int('RDX'),dy=src.int('RDY');if(!g)throw Error('JBIG2');const q=this.map(g.w+dw,g.h+dh);this.fix(src,o.cx.GR,q,g,(dw>>1)+dx,(dh>>1)+dy,o.rt,o.rat);g=q}if(!g)throw Error('JBIG2');
+    const span=(o.trans?g.h:g.w)-1,before=o.trans?low:right,y=t+dt;if(before)s+=span;this.put(m,g,(o.trans?y:s)-(right?g.w-1:0),(o.trans?s:y)-(low?g.h-1:0),o.op);if(!before)s+=span;
     if(++n>o.count)throw Error('JBIG2');const d=src.int('DS');if(d===null)break;s+=d+o.ds}}}
- patterns(s){const f=s.b[s.p++],w=s.b[s.p++],h=s.b[s.p++],n=this.u32(s)+1,t=f>>1&3,m=pdfMap(n*w,h);if(f&1)this.mmr(s.b,s.p,s.end,m);else this.raster(new PdfArith(s.b,s.p,s.end),new Uint8Array(65536),m,t,[-w,0,-3,-1,2,-2,-2,-2].slice(0,t?2:8),0);
-  this.segs.set(s.num,{patterns:Array.from({length:n},(_,i)=>{const o=pdfMap(w,h);for(let y=0;y<h;y++)o.d.set(m.d.subarray(y*n*w+i*w,y*n*w+i*w+w),y*w);return o})})}
+ patterns(s){const f=s.b[s.p++],w=s.b[s.p++],h=s.b[s.p++],n=this.u32(s)+1,t=f>>1&3;if(!w||!h||n>65536)throw Error('JBIG2');const m=this.map(n*w,h);if(f&1)this.mmr(s.b,s.p,s.end,m);else this.raster(new PdfArith(s.b,s.p,s.end),new Uint8Array(65536),m,t,[-w,0,-3,-1,2,-2,-2,-2].slice(0,t?2:8),0);
+  this.segs.set(s.num,{patterns:Array.from({length:n},(_,i)=>{const o=this.map(w,h);for(let y=0;y<h;y++)o.d.set(m.d.subarray(y*n*w+i*w,y*n*w+i*w+w),y*w);return o})})}
  // Mezzitoni: un'immagine in grigi, un piano di bit per volta, sceglie il motivo da mettere in ogni casella.
  halftone(s,r,m){const f=s.b[s.p++],t=f>>1&3,gw=this.u32(s),gh=this.u32(s),gx=this.u32(s)|0,gy=this.u32(s)|0,rx=this.u16(s),ry=this.u16(s),pats=s.refs.find(x=>x.patterns)?.patterns;if(!pats)throw Error('JBIG2');if(f>>7)m.d.fill(1);const pw=pats[0].w,ph=pats[0].h;
-  const X=(a,b)=>(gx+b*ry+a*rx)>>8,Y=(a,b)=>(gy+b*rx-a*ry)>>8,val=new Uint32Array(pdfMap(gw,gh).d.length);let skip=null,last=null,p=s.p;if(f&8){skip=new Uint8Array(gw*gh);for(let b=0;b<gh;b++)for(let a=0;a<gw;a++){const x=X(a,b),y=Y(a,b);if(x+pw<=0||x>=m.w||y+ph<=0||y>=m.h)skip[b*gw+a]=1}}
-  const ar=f&1?null:new PdfArith(s.b,p,s.end),cx=new Uint8Array(65536);for(let k=pdfLog2(pats.length);k--;){const g=pdfMap(gw,gh);if(f&1)p=this.mmr(s.b,p,s.end,g);else this.raster(ar,cx,g,t,[t<2?3:2,-1,-3,-1,2,-2,-2,-2].slice(0,t?2:8),0,skip);for(let i=0;i<g.d.length;i++){if(last)g.d[i]^=last.d[i];val[i]=val[i]*2+g.d[i]}last=g}
-  for(let b=0;b<gh;b++)for(let a=0;a<gw;a++)pdfStamp(m,pats[Math.min(val[b*gw+a],pats.length-1)],X(a,b),Y(a,b),f>>4&7)}
+  const X=(a,b)=>(gx+b*ry+a*rx)>>8,Y=(a,b)=>(gy+b*rx-a*ry)>>8,val=new Uint32Array(this.map(gw,gh).d.length);let skip=null,last=null,p=s.p;if(f&8){skip=new Uint8Array(gw*gh);for(let b=0;b<gh;b++)for(let a=0;a<gw;a++){const x=X(a,b),y=Y(a,b);if(x+pw<=0||x>=m.w||y+ph<=0||y>=m.h)skip[b*gw+a]=1}}
+  const ar=f&1?null:new PdfArith(s.b,p,s.end),cx=new Uint8Array(65536);for(let k=pdfLog2(pats.length);k--;){const g=this.map(gw,gh);if(f&1)p=this.mmr(s.b,p,s.end,g);else this.raster(ar,cx,g,t,[t<2?3:2,-1,-3,-1,2,-2,-2,-2].slice(0,t?2:8),0,skip);for(let i=0;i<g.d.length;i++){if(last)g.d[i]^=last.d[i];val[i]=val[i]*2+g.d[i]}last=g}
+  for(let b=0;b<gh;b++)for(let a=0;a<gw;a++)this.put(m,pats[Math.min(val[b*gw+a],pats.length-1)],X(a,b),Y(a,b),f>>4&7)}
 }
 // Posa m su p: 0 unisce, 1 interseca, 2 differenza, 3 uguaglianza, 4 sostituisce.
 function pdfStamp(p,m,x,y,op){const x0=Math.max(0,-x),x1=Math.min(m.w,p.w-x),y1=Math.min(m.h,p.h-y);for(let j=Math.max(0,-y);j<y1;j++){let a=j*m.w+x0,b=(y+j)*p.w+x+x0;for(let i=x0;i<x1;i++,a++,b++){const v=m.d[a];if(op===0)p.d[b]|=v;else if(op===1)p.d[b]&=v;else if(op===2)p.d[b]^=v;else if(op===3)p.d[b]=p.d[b]^v^1;else p.d[b]=v}}}

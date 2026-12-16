@@ -109,7 +109,7 @@ function pdfCff(v){const o=0,idx=p=>{const n=v.getUint16(p);if(!n)return {n:0,en
   adv:g=>{if(!wide.has(g))try{draw(g)}catch(e){}return wide.get(g)??null},glyph:g=>draw(g)}}
 
 // Type 1: la parte in chiaro (matrice e codifica) e quella cifrata, con i sottoprogrammi e i glifi.
-function pdfType1(b){if(b[0]===128){const parts=[];for(let p=0;b[p]===128&&b[p+1]<3;){const n=b[p+2]|b[p+3]<<8|b[p+4]<<16|b[p+5]<<24;parts.push(b.subarray(p+6,p+6+n));p+=6+n}b=pdfCat(...parts)}
+function pdfType1(b){if(b[0]===128){const parts=[];for(let p=0;b[p]===128&&b[p+1]<3;){const n=(b[p+2]|b[p+3]<<8|b[p+4]<<16|b[p+5]<<24)>>>0;parts.push(b.subarray(p+6,p+6+n));p+=6+n}b=pdfCat(...parts)}
  const open=(d,r,skip)=>{const o=new Uint8Array(Math.max(0,d.length-skip));for(let i=0;i<d.length;i++){const c=d[i];if(i>=skip)o[i-skip]=c^r>>8;r=(c+r)*52845+22719&65535}return o};
  const ee=pdfFind(b,'eexec');let s=ee<0?b.length:ee+5;const head=pdfLatin(b,0,s);while(PDF_CH[b[s]]===1)s++;let enc=b.subarray(s);
  if(enc.length>3&&[0,1,2,3].every(i=>pdfHex(enc[i])>=0||PDF_CH[enc[i]]===1))enc=pdfAsciiHex(enc);
@@ -162,7 +162,7 @@ const PDF_NAMES=(()=>{const m=new Map(),add=(names,text)=>{const t=[...text];nam
  // Cirillico: i nomi afii sono in fila, con la ё fuori posto.
  for(let i=0;i<33;i++)for(const [a,u,yo] of [[10017,0x410,'Ё'],[10065,0x430,'ё']])m.set('afii'+(a+i),i===6?yo:String.fromCharCode(u+i-(i>6?1:0)));
  'ЂЃЄЅІЇЈЉЊЋЌЎ'.split('').forEach((c,i)=>{m.set('afii'+(10051+i),c);m.set('afii'+(10099+i),c.toLowerCase())});m.set('afii10145','Џ');m.set('afii10193','џ');m.set('afii10050','Ґ');m.set('afii10098','ґ');return m})();
-function pdfGlyphText(n){if(!n||n==='.notdef')return '';let t=PDF_NAMES.get(n);if(t!==undefined)return t;if(n.length===1)return n;
+function pdfGlyphText(n){if(!n||n==='.notdef'||n.length>200)return '';let t=PDF_NAMES.get(n);if(t!==undefined)return t;if(n.length===1)return n;
  const dot=n.indexOf('.');if(dot>0)return pdfGlyphText(n.slice(0,dot));if(dot===0)return '';if(n.includes('_'))return n.split('_').map(pdfGlyphText).join('');
  let m=/^uni((?:[0-9A-F]{4})+)$/i.exec(n);if(m)return m[1].match(/.{4}/g).map(h=>String.fromCharCode(parseInt(h,16))).join('');
  m=/^u([0-9A-F]{4,6})$/i.exec(n);if(m){const c=parseInt(m[1],16);return c<=0x10FFFF?String.fromCodePoint(c):''}
@@ -203,7 +203,7 @@ function pdfSystemFont(name,flags){const n=name.replace(/^[A-Z]{6}\+/,''),low=n.
 function pdfCMap(b){const m={spaces:[],chars:new Map(),ranges:[],wmode:0,use:''},lx=new PdfLexer(b),num=s=>{let v=0;for(const c of s.bytes)v=v*256+c;return v};let last=null,kind='',args=[];
  const flush=()=>{for(let i=0;i<args.length;){const a=args[i],z=args[i+1];if(!(a instanceof PdfStr)){i++;continue}
    if(kind==='char'){if(z===undefined)break;if(m.chars.size<2e5)m.chars.set(num(a),z);i+=2}
-   else{if(!(z instanceof PdfStr)){i++;continue}if(kind==='space')m.spaces.push({n:a.bytes.length,lo:a.bytes,hi:z.bytes});else if(args[i+2]!==undefined)m.ranges.push([num(a),num(z),args[i+2]]);i+=kind==='space'?2:3}}args=[]};
+   else{if(!(z instanceof PdfStr)){i++;continue}if(kind==='space'){if(a.bytes.length>0&&a.bytes.length<5&&m.spaces.length<1000)m.spaces.push({n:a.bytes.length,lo:a.bytes,hi:z.bytes})}else if(args[i+2]!==undefined)m.ranges.push([num(a),num(z),args[i+2]]);i+=kind==='space'?2:3}}args=[]};
  for(let i=0;i<2e6;i++){const o=lx.next();if(o===PDF_EOF){if(kind)flush();break}
   if(o instanceof PdfOp){const w=/^(begin|end)(codespacerange|cidrange|cidchar|bfrange|bfchar)$/.exec(o.op);if(w){if(kind)flush();kind=w[1]==='begin'?w[2]==='codespacerange'?'space':w[2].slice(-4)==='char'?'char':'range':'';args=[]}else if(o.op==='usecmap'&&last instanceof PdfName)m.use=last.name;else if(o.op==='def'&&m.w&&typeof last==='number')m.wmode=last}
   else if(kind)args.push(o);m.w=m.w&&typeof o==='number'||pdfIsName(o,'WMode');last=o}

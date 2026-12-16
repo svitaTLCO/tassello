@@ -19,7 +19,7 @@ function pdfLatin(b,from=0,to=b.length){let s='';for(let i=from;i<to;i+=8192)s+=
 
 // Legge un oggetto alla volta. Le parole chiave e le chiusure senza apertura escono come PdfOp.
 class PdfLexer{
- constructor(bytes,pos=0){this.b=bytes;this.pos=pos;this.depth=0}
+ constructor(bytes,pos=0){this.b=bytes;this.pos=pos>0?pos:0;this.depth=0}
  skip(){const b=this.b;for(;;){const c=b[this.pos];if(PDF_CH[c]===1)this.pos++;else if(c===37){while(this.pos<b.length&&b[this.pos]!==10&&b[this.pos]!==13)this.pos++}else return}}
  next(){this.skip();const b=this.b,c=b[this.pos];if(this.pos>=b.length)return PDF_EOF;
   if(PDF_CH[c]===4)return this.number();
@@ -74,10 +74,15 @@ const pdfError=(code,message)=>Object.assign(Error(message),{code});
 function pdfFind(b,word,from=0,to=b.length){const c=word.charCodeAt(0),n=word.length;for(let i=b.indexOf(c,from);i>=0&&i+n<=to;i=b.indexOf(c,i+1)){let k=1;while(k<n&&b[i+k]===word.charCodeAt(k))k++;if(k===n)return i}return -1}
 function pdfFindLast(b,word){const c=word.charCodeAt(0),n=word.length;for(let i=b.lastIndexOf(c,b.length-n);i>=0;i=i?b.lastIndexOf(c,i-1):-1){let k=1;while(k<n&&b[i+k]===word.charCodeAt(k))k++;if(k===n)return i}return -1}
 class PdfDoc{
- constructor(bytes,limits){this.bytes=bytes;this.limits={...PDF_LIMITS,...limits};this.warnings=[];this.said=new Set();this.page=null;this.xref=new Map();this.cache=new Map();this.packs=new Map();this.trailer=new PdfDict();this.crypt=null;this.encrypted=false;this.canEdit=true;this.repaired=false;this.pages=[];this.used=0;
+ constructor(bytes,limits){this.bytes=bytes;this.limits={...PDF_LIMITS,...limits};this.warnings=[];this.said=new Set();this.page=null;this.xref=new Map();this.cache=new Map();this.packs=new Map();this.trailer=new PdfDict();this.crypt=null;this.encrypted=false;this.canEdit=true;this.repaired=false;this.pages=[];this.used=0;this.read=0;this.near={__proto__:null};this.ears=new Set();this.tally=new Map();this.busy=new Set();
   // Le posizioni contano dall'intestazione, che può non essere all'inizio del file.
   const h=pdfFind(bytes,'%PDF-',0,Math.min(bytes.length,4096));this.headed=h>=0;this.data=h>0?bytes.subarray(h):bytes}
- warn(code,detail=''){const key=code+'|'+detail+'|'+this.page;if(this.said.has(key)||this.said.size>=500)return;this.said.add(key);this.warnings.push({code,detail,page:this.page})}
+ // Ogni pagina ha al massimo 200 avvisi; l'ultimo dice che ce ne sono altri.
+ warn(code,detail=''){if(typeof detail==='string')detail=detail.slice(0,200);for(const e of this.ears)if(e.length<200)e.push([code,detail]);const key=code+'|'+detail+'|'+this.page,n=this.tally.get(this.page)||0;if(this.said.has(key)||n>200)return;this.said.add(key);this.tally.set(this.page,n+1);this.warnings.push(n<200?{code,detail,page:this.page}:{code:'troppi-avvisi',detail:'',page:this.page})}
+ // Ascolta gli avvisi dati mentre gira fn: chi tiene in memoria il risultato li ripete a ogni pagina che lo usa.
+ hear(fn){const said=[];this.ears.add(said);const end=()=>this.ears.delete(said);let r;try{r=fn()}catch(e){end();throw e}if(r instanceof Promise)r=r.finally(end);else end();return {r,said}}
+ again(said){for(const [c,d] of said)this.warn(c,d)}
+ remember(map,key,fn){let e=map.get(key);if(e)this.again(e.said);else{e=this.hear(fn);map.set(key,e)}return e.r}
 
  // Legge la catena delle xref dalla più recente; la prima voce trovata per un oggetto vince.
  async readXref(){const b=this.data,at=pdfFindLast(b,'startxref');if(at<0)throw Error('startxref');const todo=[new PdfLexer(b,at+9).next()],seen=new Set();
@@ -95,21 +100,27 @@ class PdfDoc{
     if(!i&&start===1&&t.op==='f'&&gen===65535)start=0;
     if(t.op==='f')free.push(start+i);else if(!this.xref.has(start+i))this.xref.set(start+i,{pos,gen})}}}
  async xrefStream(pos){const s=this.parseAt(pos)?.value;if(!(s instanceof PdfStream)||!pdfIsName(s.dict.get('Type'),'XRef'))throw Error('xref');
-  const {bytes:b}=await pdfDecode(s,()=>{},{limits:this.limits}),w=s.dict.get('W'),idx=s.dict.get('Index')||[0,s.dict.get('Size')||0];if(!Array.isArray(w)||w.length<3||!w.every(x=>x>=0&&x<9))throw Error('xref');
+  const {bytes:b}=await pdfDecode(s,()=>{},{limits:this.limits}),w=s.dict.get('W'),idx=s.dict.get('Index')||[0,s.dict.get('Size')||0];if(!Array.isArray(w)||w.length<3||!w.every(x=>Number.isInteger(x)&&x>=0&&x<9))throw Error('xref');
   const row=w[0]+w[1]+w[2];if(!row)throw Error('xref');let p=0;const num=n=>{let v=0;while(n--)v=v*256+b[p++];return v};
-  for(let i=0;i+1<idx.length;i+=2)for(let k=0;k<idx[i+1]&&p+row<=b.length;k++){const t=w[0]?num(w[0]):1,a=num(w[1]),c=num(w[2]),n=idx[i]+k;if(!this.xref.has(n))this.xref.set(n,t===1?{pos:a,gen:c}:t===2?{pack:a,index:c}:null)}
+  for(let i=0;i+1<idx.length;i+=2)for(let k=0;k<idx[i+1]&&p+row<=b.length;k++){if(this.xref.size>5e6)throw Error('xref');const t=w[0]?num(w[0]):1,a=num(w[1]),c=num(w[2]),n=idx[i]+k;if(!this.xref.has(n))this.xref.set(n,t===1?{pos:a,gen:c}:t===2?{pack:a,index:c}:null)}
   return s.dict}
 
  // L'oggetto scritto a una posizione: {num, gen, value}, oppure null se lì non comincia un oggetto.
  parseAt(pos){const b=this.data;if(!(pos>=0&&pos<b.length))return null;const lx=new PdfLexer(b,pos),num=lx.next(),gen=lx.next(),op=lx.next();if(!Number.isInteger(num)||!Number.isInteger(gen)||!(op instanceof PdfOp)||!op.op.startsWith('obj'))return null;
   if(op.op!=='obj')lx.pos-=op.op.length-3;
-  let value;try{value=lx.next()}catch(e){this.warn('oggetto-illeggibile',num);return {num,gen,value:null}}if(value instanceof PdfOp)value=null;
+  let value;
+  // Oggetti che si accavallano farebbero rileggere il file all'infinito: oltre venti letture intere ci si ferma.
+  if(this.read>20*b.length+1e6){this.warn('oggetto-illeggibile',num);return null}
+  try{value=lx.next();this.read+=lx.pos-pos}catch(e){this.warn('oggetto-illeggibile',num);return {num,gen,value:null}}if(value instanceof PdfOp)value=null;
   if(value instanceof PdfDict){lx.skip();const p=lx.pos;if(pdfLatin(b,p,p+6)==='stream'){let s=p+6;while(b[s]===32)s++;if(b[s]===13)s++;if(b[s]===10)s++;value=new PdfStream(value,b.subarray(s,this.streamEnd(s,value.get('Length'))),num,gen)}}
   return {num,gen,value}}
  // La fine di un flusso: Length vale solo se subito dopo c'è endstream, altrimenti si cerca endstream.
  streamEnd(s,len){const b=this.data;if(len instanceof PdfRef){const e=this.xref.get(len.num);if(e?.pos>=0){const lx=new PdfLexer(b,e.pos),n=lx.next();lx.next();const o=lx.next();len=n===len.num&&o instanceof PdfOp&&o.op==='obj'?lx.next():null}}
   if(Number.isInteger(len)&&len>=0&&s+len<=b.length){let p=s+len;while(PDF_CH[b[p]]===1)p++;if(pdfLatin(b,p,p+9)==='endstream')return s+len}
-  let e=pdfFind(b,'endstream',s);const o=pdfFind(b,'endobj',s,e<0?b.length:e);if(o>=0){e=o;const w=/\s(ends[a-z]*)?\s*$/.exec(pdfLatin(b,Math.max(s,o-20),o));if(w)return o-w[0].length}if(e<0)return b.length;if(e>s&&b[e-1]===10)e--;if(e>s&&b[e-1]===13)e--;return e}
+  let e=this.seek('endstream',s);const o=this.seek('endobj',s);if(o>=0&&(e<0||o<e)){e=o;const w=/\s(ends[a-z]*)?\s*$/.exec(pdfLatin(b,Math.max(s,o-20),o));if(w)return o-w[0].length}if(e<0)return b.length;if(e>s&&b[e-1]===10)e--;if(e>s&&b[e-1]===13)e--;return e}
+
+ // La prossima parola dopo s. Ricorda l'ultima risposta: senza, molti flussi mai chiusi farebbero scorrere il file ogni volta.
+ seek(word,s){const b=this.data,m=this.near[word];if(m&&s>=m.from&&(m.to<0||s<=m.to))return m.to;let to=pdfFind(b,word,s,m&&s<m.from?Math.min(b.length,m.from+word.length):b.length);if(to<0&&m&&s<m.from)to=m.to;this.near[word]={from:s,to};return to}
 
  // Un oggetto dal suo numero. Le promesse restano in memoria: chi chiede due volte lo stesso oggetto ha lo stesso valore.
  object(num){let p=this.cache.get(num);if(!p){p=this.loadObject(num);this.cache.set(num,p)}return p}
@@ -121,8 +132,9 @@ class PdfDoc{
  pack(num){let p=this.packs.get(num);if(!p){p=this.loadPack(num);this.packs.set(num,p)}return p}
  async loadPack(num){const e=this.xref.get(num),out=new Map();if(!(e?.pos>=0))return out;const s=this.parseAt(e.pos);if(!(s?.value instanceof PdfStream)||s.num!==num){if(!this.repaired){await this.repair();return this.loadPack(num)}return out}
   const {bytes:b}=await this.decode(s.value,false),n=s.value.dict.get('N'),first=s.value.dict.get('First'),lx=new PdfLexer(b),list=[];
-  for(let i=0;i<n;i++){const id=lx.next(),at=lx.next();if(!Number.isInteger(id)||!Number.isInteger(at))break;list.push([id,at])}
-  for(const [id,at] of list){try{const v=new PdfLexer(b,first+at).next();out.set(id,v instanceof PdfOp?null:v)}catch(e){this.warn('oggetto-illeggibile',id)}}return out}
+  for(let i=0;i<n;i++){const id=lx.next(),at=lx.next();if(!Number.isInteger(id)||!Number.isInteger(at))break;if(at>=0&&first+at<b.length)list.push([id,at])}
+  let spent=0;
+  for(const [id,at] of list){if(spent>4*b.length+1e6){this.warn('oggetto-illeggibile',num);break}try{const l=new PdfLexer(b,first+at),v=l.next();spent+=l.pos-first-at;out.set(id,v instanceof PdfOp?null:v)}catch(e){this.warn('oggetto-illeggibile',id)}}return out}
 
  // Ricostruisce l'indice scorrendo il file in cerca di «numero generazione obj». Vince l'ultima definizione.
  async repair(){if(this.repaired)return;this.repaired=true;this.warn('file-riparato');const b=this.data,found=[],digit=c=>c>=48&&c<=57;this.cache.clear();this.packs.clear();this.xref=new Map();
@@ -207,7 +219,7 @@ PdfDoc.prototype.setup=async function(){const ref=this.trailer.get('Encrypt'),e=
  const val={};for(const k of ['Filter','V','R','P','Length','O','U','OE','UE','EncryptMetadata','CF','StmF','StrF'])val[k]=await this.get(e.get(k));
  const no=why=>pdfError('cifratura-non-disponibile',why),{V,R,P}=val,[O,U,OE,UE]=['O','U','OE','UE'].map(k=>val[k]?.bytes||new Uint8Array(0)),meta=val.EncryptMetadata!==false;
  if(!pdfIsName(val.Filter,'Standard')||![1,2,4,5].includes(V)||!(R>=2&&R<=6))throw no('Questo PDF usa una protezione che Tassello non sa aprire');
- const methods={Identity:'None'};let stmF=V<4?'V2':'None',strF=stmF;
+ const methods={__proto__:null,Identity:'None'};let stmF=V<4?'V2':'None',strF=stmF;
  if(V>=4){if(val.CF instanceof PdfDict)for(const k of val.CF.map.keys()){const f=await this.key(val.CF,k);const m=(await this.key(f,'CFM'))?.name||'None';methods[k]=V===5&&m==='AESV2'?'AESV3':m}stmF=methods[val.StmF?.name||'Identity']||'None';strF=methods[val.StrF?.name||'Identity']||'None'}
  if((V===5||[stmF,strF].some(m=>m.startsWith('AES')))&&!globalThis.crypto?.subtle)throw no('Qui il browser non mette a disposizione la cifratura che serve per questo PDF');
  const id=(await this.list(this.trailer.get('ID')))[0]?.bytes||new Uint8Array(0),n=V===1?5:V===4?16:Math.min(16,Math.max(5,(val.Length||40)>>3)),le=Uint8Array.from([P,P>>8,P>>16,P>>24]);

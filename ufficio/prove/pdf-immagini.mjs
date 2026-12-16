@@ -38,7 +38,7 @@ test('JBIG2 regione di lunghezza ignota e pagina di altezza ignota', () => { con
 test('JBIG2 combinazioni sulla pagina', () => { const one = draw(4, 4, () => 1), g = (n, x, op) => { const e = new Mq(); generic(e, one, 2); return segment(n, 38, [...region(4, 4, x, 0, op), 4, ...signed(AT[2]), ...e.end()]); }; eq(jb([page(8, 4), g(1, 0, 0), g(2, 2, 2)]).text, draw(8, 4, x => x < 2 || x > 3 && x < 6).text); });
 for (const rt of [0, 1]) for (const typical of [false, true]) test(`JBIG2 raffinamento, modello ${rt}${typical ? ', zone uguali' : ''}`, () => {
   const near = draw(41, 30, (x, y) => IMG.at(x, y) ^ ((x * 7 + y * 3) % 31 === 0)), e = new Mq(), f = new Mq(); generic(e, IMG, 0); refine(f, near, IMG, rt, 0, 0, { typical });
-  eq(jb([page(41, 30), segment(1, 36, [...region(41, 30), 0, ...signed(AT[0]), ...e.end()]), segment(2, 42, [...region(41, 30), rt | (typical ? 2 : 0), ...(rt ? [] : signed([[-1, -1], [-1, -1]])), ...f.end()], [1])]).text, near.text);
+  const r = jb([page(41, 30), segment(1, 36, [...region(41, 30), 0, ...signed(AT[0]), ...e.end()]), segment(2, 42, [...region(41, 30), rt | (typical ? 2 : 0), ...(rt ? [] : signed([[-1, -1], [-1, -1]])), ...f.end()], [1])]); eq(r.text, near.text); eq(r.w, typical ? ['immagine-incerta'] : []);
 });
 const S = [pic('.##. #..# #### #..# #..#'), pic('### #.. ##. #.. ###'), pic('#..... ##.... #.#... #..#.. #...#. #....#'), pic('## ## ## ## ## ##')];
 const paste = (w, h, list) => draw(w, h, (x, y) => list.some(([p, px, py]) => p.at(x - px, y - py)));
