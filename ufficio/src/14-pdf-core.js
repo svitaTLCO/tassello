@@ -1,7 +1,7 @@
 // Motore PDF, nucleo: oggetti, lettura, documento (xref, riparazione, pagine) e password.
 // Scritto dalla specifica ISO 32000 senza librerie. Non tocca l'interfaccia: si prova con node (ufficio/prove/pdf-*.mjs).
 // Un PDF è un file non fidato: ogni lettura ha un limite, e quello che non si capisce diventa un avviso.
-const PDF_LIMITS={depth:100,stream:256e6,image:100e6,canvas:16e6,forms:20,ops:1e6};
+const PDF_LIMITS={depth:100,stream:256e6,image:100e6,raster:16e6,canvas:16e6,forms:20,ops:1e6};
 class PdfName{constructor(name){this.name=name}}
 class PdfRef{constructor(num,gen){this.num=num;this.gen=gen}}
 class PdfStr{constructor(bytes){this.bytes=bytes}}

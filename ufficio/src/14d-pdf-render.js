@@ -68,6 +68,54 @@ async function pdfSpaceOf(doc,o,res,deep){const kind=(await doc.get(o[0]))?.name
  doc.warn('colore-sconosciuto',kind||'');return null}
 const pdfCss=c=>`rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
 
+// Immagini. Restituisce {w,h,rgba} oppure {w,h,bitmap}; null, con avviso, se non si può mostrare.
+// ink è il colore delle maschere (ImageMask); pause cede il controllo durante le immagini lunghe.
+async function pdfImage(doc,st,res,{makeCanvas=pdfCanvas,ink=[0,0,0],pause=null,plain=false}={}){const d=st.dict,key=(...k)=>doc.key(st,...k),warn=c=>doc.warn(c);let w=Math.floor(await key('Width','W'))||0,h=Math.floor(await key('Height','H'))||0;
+ if(!(w>0&&h>0)){warn('immagine-illeggibile');return null}if(w*h>doc.limits.image){warn('immagine-troppo-grande');return null}
+ const mask=await key('ImageMask','IM')===true;let {bytes:b,image}=await doc.decode(st),bpc=mask?1:await key('BitsPerComponent','BPC'),cs=mask?PDF_GRAY:d.has('ColorSpace')||d.has('CS')?await pdfColorSpace(doc,d.get('ColorSpace')??d.get('CS'),res):null,row=0,bitmap=null;
+ let dec=await doc.list(d.get('Decode')??d.get('D')),cut=await key('Mask');const soft=plain?null:await key('SMask');if(!dec.every(Number.isFinite))dec=[];cut=Array.isArray(cut)?(await doc.list(cut)).filter(Number.isFinite):cut;const parm=k=>image.parms.get(k);
+ if(image?.kind==='jpx'){warn('jpeg2000');return null}
+ if(image?.kind==='ccitt'){const o={};for(const k of ['K','Columns','Rows','BlackIs1','EncodedByteAlign'])if(parm(k)!=null)o[k]=parm(k);row=(Math.max(1,o.Columns||1728)+7)>>3;b=pdfCcitt(b,o,h,warn,doc.limits.stream);bpc=1}
+ if(image?.kind==='jbig2'){const g=await doc.get(parm('JBIG2Globals')),r=pdfJbig2(b,g instanceof PdfStream?await doc.stream(g):null,h,warn);if(!r){warn('immagine-illeggibile');return null}b=r.bytes;row=(r.w+7)>>3;bpc=1}
+ if(image?.kind==='jpeg'){const j=pdfJpegFix(b,parm('ColorTransform')??undefined),turned=dec.length&&dec.every((v,i)=>v===(i&1?0:1));if(!j){warn('immagine-illeggibile');return null}if(j.w*j.h>doc.limits.image){warn('immagine-troppo-grande');return null}
+  // Il browser considera sempre invertiti i JPEG in quadricromia: se i valori sono diretti li rende neri, senza rimedio.
+  if(j.n===4&&!turned){warn('jpeg-cmyk');return null}const big=Math.sqrt(j.w*j.h/doc.limits.raster),size=big>1?{resizeWidth:Math.max(1,Math.floor(j.w/big)),resizeHeight:Math.max(1,Math.floor(j.h/big)),resizeQuality:'high'}:{};
+  try{bitmap=await createImageBitmap(new Blob([j.bytes],{type:'image/jpeg'}),{colorSpaceConversion:'none',premultiplyAlpha:'none',...size})}catch(e){warn('immagine-illeggibile');return null}if(j.cut)warn('immagine-incompleta');w=bitmap.width;h=bitmap.height;
+  // Colori speciali: i valori del JPEG passano dallo spazio colore del PDF.
+  const own=j.n===1?cs&&cs!==PDF_GRAY||dec[0]>dec[1]:j.n===3&&(cs&&cs.n===3&&cs!==PDF_RGB||turned);if(own||Array.isArray(cut)&&cut.length&&j.n<4){const px=pdfPixels(bitmap,makeCanvas),n=j.n;b=new Uint8Array(w*h*n);for(let i=0,o=0;i<px.length;i+=4)for(let k=0;k<n;k++)b[o++]=px[i+k];bpc=8;row=0;bitmap.close?.();bitmap=null;if(cs?.n!==n)cs=pdfByCount(n)}}
+ let out=bitmap?{w,h,bitmap}:await pdfRaster(doc,b,{w,h,bpc,cs,dec,row,mask,ink,pause,cut:Array.isArray(cut)?cut:null});if(!out||plain||mask)return out;
+ const m=soft instanceof PdfStream?soft:cut instanceof PdfStream&&await doc.key(cut,'ImageMask')===true?cut:null;if(!m)return out;const a=await pdfImage(doc,m,res,{makeCanvas,pause,plain:true});if(!a)return out;
+ const A=a.rgba||pdfPixels(a.bitmap,makeCanvas);if(m===soft)for(let i=0;i<A.length;i+=4){A[i+3]=A[i]}
+ if(out.rgba&&a.w===out.w&&a.h===out.h){for(let i=3;i<A.length;i+=4)out.rgba[i]=A[i];return out}
+ // Misure diverse: la più piccola si ingrandisce.
+ const W=Math.max(out.w,a.w),H=Math.max(out.h,a.h),cv=makeCanvas(W,H),c=cv.getContext('2d');c.drawImage(pdfSurface(out,makeCanvas),0,0,W,H);c.globalCompositeOperation='destination-in';c.drawImage(pdfSurface({w:a.w,h:a.h,rgba:A},makeCanvas),0,0,W,H);return {w:W,h:H,bitmap:cv}}
+function pdfSurface(o,makeCanvas){if(o.bitmap)return o.bitmap;const cv=makeCanvas(o.w,o.h),c=cv.getContext('2d'),d=c.createImageData(o.w,o.h);d.data.set(o.rgba);c.putImageData(d,0,0);return cv}
+function pdfPixels(bitmap,makeCanvas){const w=bitmap.width,h=bitmap.height,c=makeCanvas(w,h).getContext('2d',{willReadFrequently:true});c.drawImage(bitmap,0,0);return c.getImageData(0,0,w,h).data}
+// Campioni -> rgba, una riga alla volta. Le immagini oltre limits.raster si riducono mentre si leggono, con la media dei punti vicini.
+async function pdfRaster(doc,b,{w,h,bpc,cs,dec,row,mask,ink,pause,cut}){let n=cs?.n;if(!n){const k=b.length*8/(w*h*(bpc||8));n=k>=4?4:k>=3?3:1;cs=pdfByCount(n)}
+ if(![1,2,4,8,16].includes(bpc)){const k=b.length*8/(w*h*n);bpc=[16,8,4,2,1].find(x=>x<=k)||8}
+ row=row||Math.ceil(w*n*bpc/8);const wide=bpc===16?2:1,bits=Math.min(8,bpc),max=2**bits-1,idx=cs.name==='Indexed',range=k=>dec.length>=2*n?[dec[2*k],dec[2*k+1]]:idx?[0,2**bpc-1]:cs.range?[cs.range[2*k],cs.range[2*k+1]]:[0,1],luts=Array.from({length:n},(_,k)=>{const [a,z]=range(k);return Float32Array.from({length:max+1},(_,v)=>a+v*(z-a)/max)});
+ const lines=Math.min(h,Math.floor(b.length/row));if(lines<h)doc.warn('immagine-incompleta');
+ let pal=null;if(n===1){pal=new Uint8ClampedArray(1024);for(let v=0;v<=max;v++){const c=mask?ink:cs.rgb([luts[0][v]]);pal.set([c[0],c[1],c[2],mask&&luts[0][v]>=.5?0:255],v*4)}}
+ const direct=cs===PDF_RGB?luts.map(l=>Uint8ClampedArray.from(l,v=>v*255)):null,f=Math.ceil(Math.sqrt(w*h/doc.limits.raster)),W=Math.ceil(w/f),H=Math.ceil(h/f),rgba=new Uint8ClampedArray(W*H*4),line=f>1?new Uint8ClampedArray(w*4):null,sum=f>1?new Float64Array(W*5):null,raw=new Uint8Array(w*n),v=Array(n).fill(0);let last=-1,lc=[0,0,0];
+ const cutting=cut&&cut.length>=2*n;
+ for(let y=0;y<lines;y++){if(pause&&!(y&63))await pause();const at=y*row,o=line||rgba;let p=line?0:y*w*4;
+  if(bits===8)for(let i=0,q=at;i<raw.length;i++,q+=wide)raw[i]=b[q];else for(let i=0,bit=0;i<raw.length;i++,bit+=bits)raw[i]=b[at+(bit>>3)]>>(8-bits-(bit&7))&max;
+  if(pal)for(let i=0;i<w;i++,p+=4){const k=raw[i]*4;o[p]=pal[k];o[p+1]=pal[k+1];o[p+2]=pal[k+2];o[p+3]=pal[k+3]}
+  else if(direct)for(let i=0;i<raw.length;i+=3,p+=4){o[p]=direct[0][raw[i]];o[p+1]=direct[1][raw[i+1]];o[p+2]=direct[2][raw[i+2]];o[p+3]=255}
+  else for(let i=0;i<raw.length;i+=n,p+=4){let k=0;for(let j=0;j<n;j++)k=k*256+raw[i+j];if(k!==last||n>6){for(let j=0;j<n;j++)v[j]=luts[j][raw[i+j]];lc=cs.rgb(v);last=k}o[p]=lc[0];o[p+1]=lc[1];o[p+2]=lc[2];o[p+3]=255}
+  if(cutting){p=line?3:y*w*4+3;for(let i=0;i<raw.length;i+=n,p+=4){let hit=true;for(let j=0;j<n&&hit;j++)hit=raw[i+j]>=cut[2*j]&&raw[i+j]<=cut[2*j+1];if(hit)o[p]=0}}
+  if(line){for(let i=0,x=0,s=0;i<w;i++,x+=4){const a=line[x+3];sum[s]+=line[x]*a;sum[s+1]+=line[x+1]*a;sum[s+2]+=line[x+2]*a;sum[s+3]+=a;sum[s+4]++;if((i+1)%f===0)s+=5}
+   if((y+1)%f===0||y===lines-1){let q=Math.floor(y/f)*W*4;for(let s=0;s<sum.length;s+=5,q+=4){const a=sum[s+3];if(a){rgba[q]=sum[s]/a;rgba[q+1]=sum[s+1]/a;rgba[q+2]=sum[s+2]/a;rgba[q+3]=a/sum[s+4]}}sum.fill(0)}}}
+ return {w:W,h:H,rgba}}
+// Prepara un JPEG per il browser: toglie i byte prima dell'inizio e l'orientamento EXIF, aggiunge la fine se manca e, con transform 0,
+// il segno Adobe che dice «già in RGB». Restituisce anche componenti e misure; null se non è un JPEG.
+function pdfJpegFix(b,transform){let p=0;while(p+3<b.length&&!(b[p]===255&&b[p+1]===0xD8&&b[p+2]===255))p++;if(p+3>=b.length)return null;const parts=[b.subarray(p,p+2)];p+=2;let n=0,w=0,h=0,adobe=-1,keep=[];
+ while(p+3<b.length&&b[p]===255){const m=b[p+1];if(m===255){p++;continue}if(m===0xDA)break;if(m>=0xD0&&m<=0xD9||m===1){p+=2;continue}const len=b[p+2]<<8|b[p+3],s=b.subarray(p,p+2+len),tag=pdfLatin(s,4,9);
+  if(m>=0xC0&&m<=0xCF&&m!==0xC4&&m!==0xC8&&m!==0xCC){h=s[5]<<8|s[6];w=s[7]<<8|s[8];n=s[9]}if(m===0xEE&&tag==='Adobe')adobe=s[15];if(!(m===0xE1&&tag==='Exif\0'))keep.push(s);p+=2+len}
+ if(!n)return null;if(transform===0&&n===3&&adobe<0){parts.push(Uint8Array.of(255,0xEE,0,14,65,100,111,98,101,0,100,0,0,0,0,0));keep=keep.filter(s=>s[1]!==0xE0)}
+ const rest=b.subarray(p),cut=pdfFindLast(rest,'\xff\xd9')<0;return {n,w,h,adobe,cut,bytes:pdfCat(...parts,...keep,rest,cut?Uint8Array.of(255,0xD9):new Uint8Array(0))}}
+
 // Interprete. Lo stato grafico è un oggetto nostro; al canvas si lasciano solo i ritagli, con save e restore.
 // c è il canvas su cui si disegna adesso e (ox,oy) la sua posizione nella pagina: cambiano dentro gruppi e maschere.
 const PDF_STOP={stop:true};
@@ -152,8 +200,24 @@ class PdfPainter{
  async form(o){await this.inside(o,async()=>{const s=this.s,m=pdfMatrix(await this.doc.list(await this.doc.key(o,'Matrix'))),b=await this.doc.box(await this.doc.key(o,'BBox')),r=await this.doc.key(o,'Resources');if(m)s.m=pdfMul(m,s.m);
    if(b){const p=this.makePath();p.rect(b[0],b[1],b[2]-b[0],b[3]-b[1]);this.at(s.m);this.c.clip(p,'nonzero');s.box=pdfMeet(s.box,pdfBounds(s.m,b))}
    await this.run(await this.doc.stream(o),r instanceof PdfDict?r:this.res)})}
- image(){this.warn('immagine-non-disegnata')}
+ // Immagini: occupano il quadrato da 0 a 1 della matrice corrente. Quelle non mostrabili lasciano un riquadro grigio.
+ async image(o){const s=this.s,doc=this.doc;if(this.off)return;const mask=await doc.key(o,'ImageMask','IM')===true;if(mask?s.fill.none:this.mono)return;const im=await this.picture(o,mask);this.ink(s.ca);const c=this.c;
+  if(!im){this.at(s.m);c.fillStyle='rgb(230,230,230)';c.fillRect(0,0,1,1);return}
+  const m=pdfSnap(s.m),up=Math.min(Math.hypot(m[0],m[1])/im.w,Math.hypot(m[2],m[3])/im.h);this.at(pdfMul([1/im.w,0,0,-1/im.h,0,1],m));c.imageSmoothingEnabled=up<2||await doc.key(o,'Interpolate','I')===true;c.imageSmoothingQuality='high';c.drawImage(im.bitmap,0,0)}
+ // Le immagini ripetute nella pagina (loghi, sfondi) si preparano una volta sola, finché stanno in memoria.
+ async picture(o,mask){const all=this.pictures=this.pictures||new Map(),css=mask?this.s.fill.css:'';let e=all.get(o);if(e&&e.css===css)return e.im;const im=await pdfImage(this.doc,o,this.res,{makeCanvas:this.makeCanvas,ink:mask?css.match(/\d+/g).map(Number):undefined,pause:()=>this.pause()});if(im)im.bitmap=pdfSurface(im,this.makeCanvas),im.rgba=null;
+  all.delete(o);all.set(o,{css,im});let sum=0;for(const x of all.values())sum+=x.im?x.im.w*x.im.h:0;for(const [k,x] of all){if(sum<=32e6||k===o)break;sum-=x.im?x.im.w*x.im.h:0;all.delete(k)}return im}
+ // Immagine scritta nei contenuti: BI voci ID dati EI. Senza filtri la lunghezza si calcola; altrimenti EI vale solo se dopo ci sono comandi credibili.
+ async inline(){const lx=this.lx,b=lx.b,m=new Map();for(;;){const k=lx.next();if(k===PDF_EOF)return;if(k instanceof PdfOp){if(k.op==='ID')break;continue}if(!(k instanceof PdfName))continue;const v=lx.next();if(v instanceof PdfOp){if(v.op==='ID')break;continue}m.set(k.name,v)}
+  let s=lx.pos;if(b[s]===13&&b[s+1]===10)s+=2;else if(PDF_CH[b[s]]===1)s++;const d=new PdfDict(m),get=(...k)=>this.doc.key(d,...k),ei=p=>b[p]===69&&b[p+1]===73&&(p+2>=b.length||PDF_CH[b[p+2]]&3);let end=-1,next=-1;
+  if(!m.has('Filter')&&!m.has('F')){const mask=await get('ImageMask','IM')===true,cs=mask?PDF_GRAY:await pdfColorSpace(this.doc,m.get('ColorSpace')??m.get('CS')??null,this.res),n=(cs?.n||1)*(mask?1:await get('BitsPerComponent','BPC')||8),size=Math.ceil((await get('Width','W')||0)*n/8)*(await get('Height','H')||0);let p=s+size;while(PDF_CH[b[p]]===1)p++;if(ei(p)){end=s+size;next=p+2}}
+  if(end<0)for(let p=b.indexOf(69,s);p>=0;p=b.indexOf(69,p+1))if(ei(p)&&this.credible(b,p+2)){end=p>s&&PDF_CH[b[p-1]]===1?p-1:p;next=p+2;break}
+  if(end<0){this.warn('immagine-incompleta');end=next=b.length}lx.pos=next;return this.image(new PdfStream(d,b.subarray(s,end)))}
+ credible(b,p){const lx=new PdfLexer(b,p);try{for(let i=0;i<12;i++){const o=lx.next();if(o===PDF_EOF)return true;if(o instanceof PdfOp)return !!(PDF_OPS[o.op]||pdfSplitOps(o.op))}}catch(e){}return false}
 }
+// Le immagini dritte si appoggiano ai punti interi dello schermo: così le strisce di una scansione non lasciano fessure.
+function pdfSnap(m){const flat=Math.abs(m[1])<1e-6&&Math.abs(m[2])<1e-6,side=Math.abs(m[0])<1e-6&&Math.abs(m[3])<1e-6;if(!flat&&!side)return m;const b=pdfBounds(m,[0,0,1,1]),x0=Math.round(b[0]),y0=Math.round(b[1]),x1=Math.max(x0+1,Math.round(b[2])),y1=Math.max(y0+1,Math.round(b[3])),ax=(v)=>v>0?[x1-x0,x0]:[x0-x1,x1],ay=v=>v>0?[y1-y0,y0]:[y0-y1,y1];
+ if(flat){const [a,e]=ax(m[0]),[d,f]=ay(m[3]);return [a,0,0,d,e,f]}const [c,e]=ax(m[2]),[b1,f]=ay(m[1]);return [0,b1,c,0,e,f]}
 // Aggiunge i comandi di un glifo a un tracciato, trasformati se c'è una matrice; b raccoglie gli estremi.
 function pdfTrace(p,cmd,m,b){for(const c of cmd){const a=[];for(let i=1;i<c.length;i+=2){const [x,y]=m?pdfPoint(m,c[i],c[i+1]):[c[i],c[i+1]];a.push(x,y);if(x<b[0])b[0]=x;if(y<b[1])b[1]=y;if(x>b[2])b[2]=x;if(y>b[3])b[3]=y}
  if(c[0]==='M')p.moveTo(a[0],a[1]);else if(c[0]==='L')p.lineTo(a[0],a[1]);else if(c[0]==='C')p.bezierCurveTo(a[0],a[1],a[2],a[3],a[4],a[5]);else p.closePath()}}
@@ -169,7 +233,7 @@ const PDF_OPS={__proto__:null,q:[0,p=>p.save()],Q:[0,p=>p.restore()],cm:[6,(p,a)
  BT:[0,p=>{p.tm=p.lm=[1,0,0,1,0,0]}],ET:[0,p=>p.endText()],Tc:[1,(p,a)=>{p.s.tc=a[0]}],Tw:[1,(p,a)=>{p.s.tw=a[0]}],Tz:[1,(p,a)=>{p.s.tz=a[0]/100}],TL:[1,(p,a)=>{p.s.tl=a[0]}],Ts:[1,(p,a)=>{p.s.ts=a[0]}],Tr:[1,(p,a)=>{p.s.tr=a[0]>=0&&a[0]<8?a[0]|0:0}],
  Tf:[2,(p,a)=>p.setFont(a[0]?.name,Number(a[1])||0),1],Td:[2,(p,a)=>p.textMove(a[0],a[1])],TD:[2,(p,a)=>{p.s.tl=-a[1];p.textMove(a[0],a[1])}],Tm:[6,(p,a)=>{p.tm=p.lm=a.slice()}],'T*':[0,p=>p.textMove(0,-p.s.tl)],
  Tj:[1,(p,a)=>p.show(a),1],TJ:[1,(p,a)=>p.show(Array.isArray(a[0])?a[0]:a),1],"'":[1,(p,a)=>{p.textMove(0,-p.s.tl);return p.show(a)},1],'"':[3,(p,a)=>{p.s.tw=Number(a[0])||0;p.s.tc=Number(a[1])||0;p.textMove(0,-p.s.tl);return p.show([a[2]])},1],
- d0:[2,()=>{}],d1:[6,p=>{p.mono=true}],Do:[1,(p,a)=>p.object(a[0]?.name),1],
+ d0:[2,()=>{}],d1:[6,p=>{p.mono=true}],Do:[1,(p,a)=>p.object(a[0]?.name),1],BI:[0,p=>p.inline()],EI:[0,()=>{}],
  BX:[0,p=>{p.compat++}],EX:[0,p=>{p.compat=Math.max(0,p.compat-1)}],BMC:[1,()=>{},1],BDC:[2,()=>{},1],EMC:[0,()=>{}],MP:[1,()=>{},1],DP:[2,()=>{},1]};
 // Operatori scritti attaccati («refQ»): si dividono solo se tutta la parola è fatta di operatori noti.
 function pdfSplitOps(w){if(w.length>12)return null;for(let n=Math.min(3,w.length-1);n>0;n--){const a=w.slice(0,n);if(!Object.hasOwn(PDF_OPS,a))continue;const r=w.slice(n);if(Object.hasOwn(PDF_OPS,r))return [a,r];const b=pdfSplitOps(r);if(b)return [a,...b]}return null}
