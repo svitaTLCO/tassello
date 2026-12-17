@@ -59,4 +59,13 @@ test('predittore dentro la catena', async () => eq([...(await decode(zlib.deflat
 for (const [n, k] of [['DCT', 'jpeg'], ['DCTDecode', 'jpeg'], ['JPXDecode', 'jpx'], ['CCF', 'ccitt'], ['JBIG2Decode', 'jbig2']])
   test('filtro di immagine ' + n, async () => { const r = await decode(zlib.deflateSync('dati'), `/Filter[/Fl/${n}]/DecodeParms[null<</K -1>>]`); eq(r.image.kind, k); eq(r.image.parms.get('K'), -1); eq(latin(r.bytes), 'dati'); });
 test('filtro sconosciuto', async () => { const r = await decode('abc', '/Filter/Boh'); eq(r.warnings, ['filtro-sconosciuto']); eq(r.bytes.length, 0); });
+// Brotli (BrotliDecode, PDF 2.0): lo decomprime il browser dove sa farlo. Qui un decompressore finto, fatto con zlib, fa la parte del browser.
+const finto = () => { const Vero = globalThis.DecompressionStream; globalThis.DecompressionStream = class { constructor(f) { if (f !== 'brotli') return new Vero(f); const parts = []; const ts = new TransformStream({ transform(c) { parts.push(Buffer.from(c)); }, flush(ctl) { try { ctl.enqueue(new Uint8Array(zlib.brotliDecompressSync(Buffer.concat(parts)))); } catch (e) { ctl.error(e); } } }); return ts; } }; return () => { globalThis.DecompressionStream = Vero; }; };
+test('Brotli dove il browser lo sa decomprimere, anche con predittore', async () => {
+  const torna = finto(); try { const r = await decode(zlib.brotliCompressSync(Buffer.from(testo, 'latin1')), '/Filter/BrotliDecode'); eq(latin(r.bytes) === testo, true); eq(r.warnings, []);
+    const righe = Buffer.from([2, 1, 1, 1, 2, 0, 0, 0]), p = await decode(zlib.brotliCompressSync(righe), '/Filter/BrotliDecode/DecodeParms<</Predictor 12/Columns 3>>'); eq([...p.bytes], [1, 1, 1, 1, 1, 1]);
+    const t = await decode(zlib.brotliCompressSync(Buffer.alloc(5000, 65)), '/Filter/BrotliDecode', { ...PDF_LIMITS, stream: 1000 }); eq(t.bytes.length, 1000); eq(t.warnings, ['flusso-troppo-grande']); } finally { torna(); }
+});
+test('Brotli dove il browser non lo sa fare: avviso, niente errore', async () => { const r = await decode(zlib.brotliCompressSync(Buffer.from('abc')), '/Filter/BrotliDecode'); eq(r.bytes.length, 0); eq(r.warnings, ['filtro-sconosciuto']); });
+
 await run('Filtri');

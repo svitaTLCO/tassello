@@ -31,6 +31,10 @@ prova('un PDF trascinato in Impagina si apre nel lettore, non come immagine', as
   await a.eval(`setMode('impagina');pgTplOpen(newPub(PG_PRESETS[0][0]),'');return 1`); await a.until('!!Pg.p'); const prima = await a.eval(`JSON.stringify(Pg.p)`);
   await a.drop([['volantino.pdf', rosso()]]); await a.until(`state.mode==='pdf'&&Pv.ready`); eq(await a.eval(COLORE), [255, 0, 0]); eq(await a.eval(`JSON.stringify(Pg.p)`), prima);
 });
+prova('un PDF compresso con Brotli, in un browser che non lo sa aprire, dice dove si apre', async a => {
+  const f = Buffer.from('%PDF-2.0\n1 0 obj\n<</Type/XRef/W[1 2 1]/Size 5/Filter/BrotliDecode/Length 4/Root 2 0 R>>\nstream\nabcd\nendstream\nendobj\nstartxref\n9\n%%EOF', 'latin1');
+  await a.pick(f, 'brotli.pdf'); await a.until(`/Errore/.test($('statusText').textContent)`); const t = await a.eval(`$('statusText').textContent`); ok(/Brotli/.test(t) && /Firefox/.test(t) && /Safari/.test(t), t);
+});
 prova('un PDF senza estensione giusta si riconosce dal contenuto', async a => { await a.pick(rosso(), 'scansione'); await a.until(`state.mode==='pdf'&&Pv.ready`); eq(await a.eval(`Pv.name`), 'scansione'); });
 prova('un secondo PDF aperto mentre il primo si disegna resta da solo', async a => {
   const lento = makePdf(pages([{ c: '1 0 0', s: '1 0 0 rg ' + '0 0 300 400 re f '.repeat(400000) }, {}, {}]));
