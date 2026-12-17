@@ -40,7 +40,8 @@ function pdfFlow(list){const runs=[];let a=null,last=null;for(const p of list){i
   if(p.field){const f=p.field;if(last)last.text+=' ';a=null;runs.push({text:f.alt+': ',lang:'it',mute:true},last={text:f.text,mute:f.mute});continue}
   if(!a&&last)last.text+=' ';
   if(a){const s=Math.max(a.size,p.size),near=a.dir===p.dir&&Math.abs(a.y-p.y)<.5*s,wide=PDF_CJK.test(last.text.slice(-1))&&PDF_CJK.test(r.text[0]),gap=near?Math.max(p.x0-a.x1,a.x0-p.x1):Infinity;
-   if(near){if(a.sr||p.sl||gap>(wide?.9:.18)*s)last.text+=' '}
+   // Due pezzi che vanno in direzioni diverse anche di poco (una parola inclinata) sono due parole.
+   if(near){const m=a.t?.matrix,n=p.t?.matrix,turn=m&&n&&m!==n?Math.abs(m[0]*n[1]-m[1]*n[0])/(Math.hypot(m[0],m[1])*Math.hypot(n[0],n[1])||1):0;if(a.sr||p.sl||gap>(wide?.9:.18)*s||turn>.02)last.text+=' '}
    else if(/­$/.test(last.text)||/\p{L}[-‐]$/u.test(last.text)&&/^\p{Ll}/u.test(r.text)){last.text=last.text.slice(0,-1);last.to=Math.max(last.from,last.to-1)}
    else if(!wide&&!/[\p{L}\p{N}][-‐]$/u.test(last.text))last.text+=' '}
   runs.push(r);a=p;last=r}

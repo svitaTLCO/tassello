@@ -145,4 +145,29 @@ test('SimSun_GB2312, MingLiU, MS-Mincho, Batang: GBK, Big5, Shift_JIS, EUC-KR', 
 });
 test('lo stesso font con testo occidentale accentato resta occidentale', async () => { eq(pdfAsText(await vecchio('SimSun', '636166E920617520666F6E64')), 'café au fond'); eq(pdfAsText(await vecchio('Arial', 'C4BFC2BC')), 'Ä¿Â¼'); });
 
+// Ombre e contorni: la stessa scritta ripetuta un punto più in là, spezzata in pezzi diversi a ogni copia.
+test('scritta ripetuta con piccolo spostamento e pezzi diversi: si legge una volta', async () => {
+  const c = (x, y, parti) => `BT /F 40 Tf 1 0 0 1 ${x} ${y} Tm ${parti} ET`;
+  const t = await text(c(100, 600, '(On) Tj (e-) Tj (St) Tj (op) Tj') + c(100.05, 600, '(On) Tj [(e-) (S)] TJ [(to) (p)] TJ') + c(98.9, 601.1, '(On) Tj [(e-) (S) (t)] TJ (op) Tj') + c(98.95, 601.1, '[(On) (e-) (S)] TJ [(to) (p)] TJ') + T(50, 400, 'Altro testo'));
+  eq(t, 'One-Stop\nAltro testo');
+});
+test('scritte diverse nello stesso punto: una parola fatta di lettere di altre scritte resta', async () => { const t = await text('BT /F 20 Tf 50 700 Td (ax) Tj ET BT /F 20 Tf 50 700 Td (yb) Tj ET BT /F 20 Tf 50 700 Td (ab) Tj ET'); eq(t.replace(/\s/g, '').length, 6); });
+test('la stessa parola ripetuta più avanti sulla riga resta due volte', async () => eq(await text('BT /F 20 Tf 50 700 Td (ab) Tj (ab) Tj ( ab) Tj ET'), 'abab ab'));
+
+// La spaziatura fra lettere (Tc) dopo l'ultima lettera di un pezzo è spazio vuoto: conta per decidere se c'è uno spazio fra le parole.
+test('spaziatura fra lettere in fondo a un pezzo: lo spazio fra le parole si vede', async () => {
+  eq(await text('BT /F 40 Tf 50 700 Td 8 Tc (SS) Tj 0 Tc 69.36 0 Td (OL) Tj ET'), 'SS OL');
+  eq(await text('BT /F 40 Tf 50 700 Td 2 Tc (SS) Tj 0 Tc 57.36 0 Td (OL) Tj ET'), 'SSOL');
+});
+
+// Una parola scritta un poco inclinata subito dopo un'altra dritta è un'altra parola (Poppler e MuPDF fanno lo stesso).
+test('parola inclinata di pochi gradi attaccata a una dritta: c\'è uno spazio', async () => {
+  eq(await text('BT /F 40 Tf 1 0 0 1 50 700 Tm (YOUR) Tj ET BT /F 40 Tf .9986 .0523 -.0523 .9986 145 700 Tm (One) Tj ET'), 'YOUR One');
+  eq(await text('BT /F 40 Tf 1 0 0 1 50 700 Tm (YOU) Tj ET BT /F 40 Tf 1 0 0 1 125.6 700 Tm (R) Tj ET'), 'YOUR');
+});
+
+test('scritta verticale ripetuta quasi nello stesso punto: una volta', async () => { const v = (x) => `BT /V 20 Tf ${x} 700 Td <00410042> Tj ET`; const r = await read(v(100) + v(100.5), { 9: '<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-V/DescendantFonts[<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor<</Flags 4/FontName/X>>>>]/ToUnicode 10 0 R>>', 10: { s: '/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 2 beginbfchar <0041> <5404> <0042> <6587> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end' } }, undefined, '/Font<</V 9 0 R>>'); eq(pdfAsText(r).replace(/\s/g, ''), '各文'); });
+
+test('riga con spazi doppi scritta due volte, con altro in mezzo: una volta', async () => eq(await text(T(50, 700, 'Prima.   Dopo') + T(50, 600, 'Altro') + T(50, 700, 'Prima.   Dopo')), 'Prima.   Dopo\nAltro'));
+
 await run('Testo');

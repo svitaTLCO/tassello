@@ -43,4 +43,12 @@ test('chiudere il documento ferma i lavori e libera le memorie', async () => {
   const e = await open(''); e.close(); eq([e.cache.size, e.data.length], [0, 0]);
 });
 test('annullare il testo libera la fila', async () => { const d = await open('0 0 10 10 re f '.repeat(2e5)), k = new AbortController(), a = soon(pdfPageText(d, 0, { signal: k.signal })); setTimeout(() => k.abort(), 10); eq(await a, 'interrotto'); eq(await soon(draw(await open(''))), 'ok'); eq(await soon(pdfPageText(d, 0)), 'ok'); });
+// Tante pagine brevi lette una dopo l'altra: il tempo senza pause si somma da una pagina all'altra, così chi chiama non blocca la pagina web.
+test('pagine brevi lette di fila: il motore cede il passo almeno ogni 12 ms di lavoro', async () => {
+  const words = Array.from({ length: 300 }, (_, i) => `1 0 0 1 ${10 + i % 15 * 12} ${10 + (i / 15 | 0) * 9} Tm (w${i}) Tj`).join(' ');
+  const d = await open('BT /F 6 Tf ' + words + ' ET'); let rests = 0; const r0 = d.rest.bind(d); d.rest = () => { rests++; return r0(); };
+  const t0 = performance.now(); let n = 0; while (performance.now() - t0 < 300) { await pdfPageText(d, d.pages[0]); n++; } const ms = performance.now() - t0, each = ms / n;
+  ok(each < 12, `una pagina dura ${each.toFixed(1)} ms: la prova non serve`); ok(rests >= ms / 24, `${rests} pause in ${ms.toFixed(0)} ms, ${n} pagine`);
+});
+
 await run('Per il lettore');
