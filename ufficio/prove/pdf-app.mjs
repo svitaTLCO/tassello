@@ -318,7 +318,8 @@ prova('titoli trovati: compaiono mentre si legge, senza dire il falso, e la voce
   const body = Array.from({ length: 30 }, (_, k) => riga(40, 280 - k * 8, `Riga ${k} con un po di testo normale da leggere`, 7)).join('');
   await a.open(makePdf(pages(Array.from({ length: 260 }, (_, i) => ({ t: 'Capitolo ' + (i + 1), s: body })))), 'lungo.pdf'); await a.eval(`$('pdSidePaneTes').click();return 1`); await wait(100);
   ok(!/non si trovano titoli/.test(await a.eval(`$('pdfMarkNote').textContent`)), 'dice che non ci sono titoli mentre legge');
-  await a.until(`PDF_TREE.list.length>0`, 20000); ok(await a.eval(`Pv.reading`), 'i titoli arrivano solo alla fine');
+  // Nello stesso istante: l'elenco c'è già ma non è completo, quindi i titoli arrivano mentre si legge.
+  eq(await a.until(`PDF_TREE.list.length>0&&String(PDF_TREE.list.length<200&&Pv.headsDone!==Pv.doc)`, 20000), 'true', 'i titoli arrivano solo alla fine');
   await a.until(`!Pv.reading&&PDF_TREE.list.length>=200`, 60000); await a.eval(`$('pdfMarks').focus();return 1`); for (let i = 0; i < 5; i++) await a.key('ArrowDown'); eq(await a.eval(`PDF_TREE.at`), 5);
   await a.eval(`pdfSideTab('thumbs');$('pdfThumbs').focus();return 1`); await a.key('End'); await a.key('Enter'); await wait(1500); await a.until(`!Pv.reading`, 20000); eq(await a.eval(`PDF_TREE.at`), 5);
 });
@@ -832,5 +833,10 @@ prova('revisione: un PDF che finisce di aprirsi mentre si è in Testo non chiude
 prova('revisione: l’avviso di una pagina si dice una volta, non a ogni ritorno nell’app', async a => {
   await a.open(makePdf(pages([{ s: '/Manca Do' }, {}])), 'av.pdf'); await a.until('Pv.ready'); await wait(600); ok((await a.said(400)).some(t => /1 avviso in questa pagina/.test(t)), 'non si sente');
   await a.eval(`setMode('word');return 1`); await wait(200); await a.eval(`setMode('pdf');return 1`); await wait(600); ok(!(await a.said(400)).some(t => /avvis/.test(t)), 'ripetuto');
+});
+prova('revisione: ingrandendo la finestra le pagine che compaiono si disegnano', async a => {
+  await a.open(molte(40), 'm.pdf'); await a.until(FERMA, 15000); await a.eval(`pdfZoom(.25);return 1`); await wait(500); await a.until(FERMA, 15000); await a.eval(`$('pdfScroll').style.height='60px';dispatchEvent(new Event('resize'));return 1`); await wait(600); await a.until(FERMA, 15000);
+  await a.eval(`$('pdfScroll').style.height='';dispatchEvent(new Event('resize'));return 1`); await wait(800); await a.until(FERMA, 15000);
+  eq(await a.eval(`const {first,last}=pdfVisible(),out=[last-first>=2?'':'poche pagine in vista'];for(let i=first;i<=last;i++)if(!Pv.shown.get(i)?.c)out.push(i);return out`), ['']);
 });
 await run('App PDF in Chrome');

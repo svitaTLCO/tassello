@@ -144,6 +144,47 @@ prova('un gruppo si ferma al primo passo che non riesce e dice quale', async a =
   const r = await P(a, 'gruppo', 'prova', [['zoomUp'], ['insertTable'], ['zoomUp']]); eq([r.esito, r.passo], ['servono-valori', 2]);
 });
 
+// Revisione
+prova('revisione: un colore che non è un colore non passa, e non entra nella pagina', async a => {
+  const r = await P(a, 'esegui', 'watermark', { preset: 'BOZZA', text: '', color: '#000"><img src=x onerror="window.preso=1">' }); eq(r.esito, 'fallito'); await wait(300);
+  eq(await a.eval(`[typeof window.preso,String(state.layout.wmColor||'').includes('<')]`), ['undefined', false]);
+  eq((await P(a, 'esegui', 'watermark', { preset: 'BOZZA', text: '', color: '#AA0000' })).esito, 'riuscito'); eq(await a.eval(`state.layout.wmColor.toLowerCase()`), '#aa0000');
+});
+prova('revisione: una casella si spunta solo con vero o falso', async a => {
+  const r = await P(a, 'esegui', 'watermark', { preset: 'BOZZA', text: '', off: 'false' }); eq(r.esito, 'fallito');
+});
+prova('revisione: annulla gruppo riporta davvero i fogli di prima', async a => {
+  await a.eval(`setMode('excel');return 1`); const n = await a.eval('state.sheets.length');
+  eq((await P(a, 'gruppo', 'fogli', [['addSheet'], ['addSheet']])).esito, 'riuscito'); eq(await a.eval('state.sheets.length'), n + 2);
+  eq((await P(a, 'annullaGruppo')).esito, 'riuscito'); eq(await a.eval('state.sheets.length'), n);
+});
+prova('revisione: dopo altro lavoro il gruppo non si annulla più', async a => {
+  await scrivi(a, '<p>Base</p>'); eq((await P(a, 'gruppo', 'uno', [['insertHr']])).esito, 'riuscito'); eq((await P(a, 'esegui', 'pageBreak')).esito, 'riuscito');
+  const h = await a.eval(`$('wordEditor').innerHTML`), r = await P(a, 'annullaGruppo'); eq(r.esito, 'rifiutato'); eq(await a.eval(`$('wordEditor').innerHTML`), h);
+});
+prova('revisione: apri riesce anche se il titolo nel file è diverso dal nome', async a => {
+  await scrivi(a, '<p>Nome lungo</p>');
+  eq(await a.eval(`const P=window.__porta,s=await P.salva();const r=await P.apri(s.file.blob,'x'.repeat(120)+'.docx');return [r.esito,$('wordEditor').innerText.trim()]`), ['riuscito', 'Nome lungo']);
+});
+prova('revisione: apri di un progetto con un altro titolo dentro dice riuscito', async a => {
+  await scrivi(a, '<p>Dentro il progetto</p>');
+  eq(await a.eval(`const o=snapshot();o.wordTitle='Interno';const b=new Blob([JSON.stringify(o)],{type:'application/json'});$('wordEditor').innerHTML='<p>altro</p>';const r=await window.__porta.apri(b,'Esterno.json');return [r.esito,$('wordEditor').innerText.trim()]`), ['riuscito', 'Dentro il progetto']);
+});
+prova('revisione: un controllo del dialogo che si rompe non blocca la porta', async a => {
+  await a.eval(`WORD_ACTIONS.insertHr=()=>modal('Prova','',[{id:'a',label:'A',value:'1'}],'OK',{validate:()=>{throw Error('rotto apposta')}});return 1`);
+  const r = await Promise.race([P(a, 'esegui', 'insertHr', { a: '2' }), wait(4000).then(() => ({ esito: 'appeso' }))]); eq(r.esito, 'fallito'); ok(/rotto apposta/.test(r.motivo), r.motivo);
+  eq((await Promise.race([P(a, 'esegui', 'zoomUp'), wait(4000).then(() => ({ esito: 'appeso' }))])).esito, 'riuscito'); eq(await a.eval('porta'), null); a.errors.length = 0;
+});
+prova('revisione: apri sopra un progetto di Impagina chiede la conferma e la accetta', async a => {
+  await a.eval(`setMode('impagina');pgTplOpen(newPub(PG_PRESETS[0][0]),'');return 1`); await a.until('!!Pg.p'); await P(a, 'esegui', 'pgAddRect'); await a.until('pgAllItems(Pg.p).length>0');
+  const r = await a.eval(`const P=window.__porta,s=await P.salva();if(s.esito!=='riuscito')return [s.esito,s.motivo];const r1=await P.apri(s.file.blob,'progetto.json');if(r1.esito!=='serve-conferma')return [r1.esito,r1.motivo];const r2=await P.apri(s.file.blob,'progetto.json',{},{conferme:[r1.conferma]});return [r1.esito,r2.esito]`);
+  eq(r, ['serve-conferma', 'riuscito']);
+});
+prova('revisione: scrivi in Calcolo con una cella aperta chiude prima la cella', async a => {
+  await a.eval(`setMode('excel');setSelection(0,0,0,0,true);editCell(0,0,'utente');return 1`); await a.until('cellEditorOpen()');
+  eq((await P(a, 'scrivi', 'porta')).esito, 'riuscito'); await wait(200); eq(await a.eval(`[String(cell(0,0)?.v??''),cellEditorOpen()]`), ['porta', false]);
+});
+
 // Registro
 prova('comandi elenca quelli dell’app e dice quali la porta non esegue', async a => {
   const l = await P(a, 'comandi'), by = Object.fromEntries(l.map(c => [c.id, c]));
