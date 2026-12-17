@@ -28,8 +28,9 @@ const RIBBON={
   Cornice:[['Testo','!pgEditText !pgLink !pgLinkTo !pgUnlink !pgOverflow !pgShrink pgShrinkReset+'],['Immagine','!pgChooseImage !pgMask !pgFit !pgFill'],['Foto','!pgPhotoAdj !pgPhotoAuto !pgPhotoReset !pgPhotoCopy !pgPhotoPaste pgPhotoPasteSome+'],['Tabella','pgTblRowAdd+ pgTblColAdd+ / pgTblRowDel+ pgTblColDel+ !pgTblData'],['Più cornici','!pgSelectAll !pgGroup pgUngroup+ / pgLock+ pgDistH+ / pgDistV+'],['Disponi','!pgFront !pgBack pgForward+ / pgBackward+ !pgWrap'],['Ruota','!pgRotL !pgRotR !pgRot0'],['Allinea ai margini','pgAlignL pgAlignC pgAlignR / pgAlignT pgAlignM pgAlignB'],['Ordine di lettura','pgReadUp+ pgReadDown+ / pgReadAuto+'],['Cornice','!pgDup !pgDelete']],
   Fonti:[['Cartella collegata','!pgFolder !pgRefresh !pgSources'],['Dati','!pgData !pgDataSheet'],['Notizie','!pgFeed !pgFeedPaste'],['Testo','!pgDocx'],['Pagine dai dati','!pgDataRepeat pgRowPrev+ / pgRowNext+']],
   Verifica:[['Accessibilità','!pgCheck !pgDescribe !pgPlace !pgOverview'],['Testo','!pgOverflow !pgShrink'],['Modifica','!undo !redo']],
-  Vista:[['Presentazione','!pgPresent'],['Zoom','!zoomDown !pgZoomFit !zoomUp'],['Mostra','!pgGuides !pgGrid !pgSmart'],['Tema','!themeDark !contrast'],['Guida','!shortcuts !palette'],['Esporta','!pgExportPng !print']]}};
-const TABS={w:['Inizio','Inserisci','Aspetto','Pagina','Note e indici','Stampa unione','Verifica','Vista','Tabella'],x:['Inizio','Inserisci','Pagina','Funzioni','Dati','Verifica','Vista','Tabella pivot'],p:['Inizio','Inserisci','Pagina','Cornice','Fonti','Verifica','Vista']};
+  Vista:[['Presentazione','!pgPresent'],['Zoom','!zoomDown !pgZoomFit !zoomUp'],['Mostra','!pgGuides !pgGrid !pgSmart'],['Tema','!themeDark !contrast'],['Guida','!shortcuts !palette'],['Esporta','!pgExportPng !print']]},
+ d:{Inizio:[['File','!open !pdCopy']],Vista:[['Tema','!themeDark !contrast'],['Guida','!shortcuts !palette']]}};
+const TABS={w:['Inizio','Inserisci','Aspetto','Pagina','Note e indici','Stampa unione','Verifica','Vista','Tabella'],x:['Inizio','Inserisci','Pagina','Funzioni','Dati','Verifica','Vista','Tabella pivot'],p:['Inizio','Inserisci','Pagina','Cornice','Fonti','Verifica','Vista'],d:['Inizio','Vista']};
 const slug=s=>s.replace(/\s+/g,'-');
 const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
 function tipText(c){const k=keysOf(c);return c.label+(k?' ('+k+')':'')}
@@ -45,7 +46,8 @@ let toggleTimer;function refreshToggles(){clearTimeout(toggleTimer);toggleTimer=
 // stretta (prima 1, poi 2), ma i suoi comandi restano nei cassetti e nella ricerca.
 const QUICK={w:'undo redo | bold italic underline |2 insertUnorderedList insertOrderedList justifyLeft justifyCenter |1 insertLink cmtNew',
  x:'undo redo | bold italic underline |2 currency percent decPlus decMinus |1 autoSum sortAsc filter',
- p:'undo redo | pgAddText pgAddImage pgAddRect |2 pgFront pgBack |1 pgPrevPage pgNextPage'};
+ p:'undo redo | pgAddText pgAddImage pgAddRect |2 pgFront pgBack |1 pgPrevPage pgNextPage',
+ d:'open'};
 const cmdAttrs=c=>{const k=keysOf(c);return (c.toggle?` aria-pressed="${!!safe(c.toggle)}"`:'')+(k?` aria-keyshortcuts="${esc(ariaKeys(k))}"`:'')+(c.menu?' aria-haspopup="menu" aria-expanded="false"':'')};
 function renderQuick(){let hide='';$('quick').innerHTML=QUICK[modeKey()].split(' ').map(id=>{if(id[0]==='|'){hide=id.length>1?' h'+id.slice(1):'';return `<span class="tsep${hide}" aria-hidden="true"></span>`}const c=C[id];if(!c||!available(c))return '';
  return `<button type="button" class="tb icon${hide}" data-action="${id}"${cmdAttrs(c)} aria-label="${esc(c.label)}" data-tip="${esc(tipText(c))}">${ICON(c.icon)}</button>`}).join('')}

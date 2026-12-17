@@ -3,23 +3,25 @@ const inEditor=()=>{const sel=getSelection();return sel.rangeCount>0&&$('wordEdi
 const qs=cmd=>{if(!inEditor())return false;try{return document.queryCommandState(cmd)}catch(e){return false}};
 const blockTag=()=>{if(!inEditor())return '';try{return String(document.queryCommandValue('formatBlock')||'').toLowerCase()}catch(e){return ''}};
 const cs=key=>!!cell(state.sel.r,state.sel.c)?.s?.[key];
-// Le tre app: Testo ('word', lettera w), Calcolo ('excel', x) e Impagina ('impagina', p). Ogni comando dichiara in modes le lettere delle app in cui vale.
-const isWord=()=>state.mode==='word',isCalc=()=>state.mode==='excel',isPage=()=>state.mode==='impagina';
-const MODE_KEY={word:'w',excel:'x',impagina:'p'},APP_NAME={word:'Testo',excel:'Calcolo',impagina:'Impagina'};
+// Le quattro app: Testo ('word', lettera w), Calcolo ('excel', x), Impagina ('impagina', p) e PDF ('pdf', d). Ogni comando dichiara in modes le lettere delle app in cui vale.
+const isWord=()=>state.mode==='word',isCalc=()=>state.mode==='excel',isPage=()=>state.mode==='impagina',isPdf=()=>state.mode==='pdf';
+const MODE_KEY={word:'w',excel:'x',impagina:'p',pdf:'d'},APP_NAME={word:'Testo',excel:'Calcolo',impagina:'Impagina',pdf:'PDF'};
 const modeKey=()=>MODE_KEY[state.mode],appName=()=>APP_NAME[state.mode];
 const C={};
 function def(modes,cat,list){for(const [id,label,icon,keys,extra] of list)C[id]={id,label,icon,keys:keys||'',modes,cat,...(extra||{})}}
 def('wx','File',[
  ['save','Salva file (DOCX o XLSX)','save','Ctrl+S',{g:1,short:'Salva'}],
  ['backup','Salva progetto completo (JSON)','backup','',{short:'Progetto JSON'}]]);
-def('wxp','File',[
+def('wxpd','File',[
  ['open','Apri file','open','Ctrl+O',{g:1,short:'Apri'}],
- ['new','Nuovo file','new','Ctrl+Alt+N',{g:1,short:'Nuovo'}],
- ['print','Stampa o salva come PDF','print','Ctrl+P',{g:1,short:'Stampa / PDF'}],
  ['filePanel','Apri il menu File','file','',{}]]);
+def('wxp','File',[
+ ['new','Nuovo file','new','Ctrl+Alt+N',{g:1,short:'Nuovo'}],
+ ['print','Stampa o salva come PDF','print','Ctrl+P',{g:1,short:'Stampa / PDF'}]]);
+def('d','File',[['pdCopy','Scarica una copia del PDF','export','Ctrl+S',{g:1,short:'Scarica copia'}]]);
 def('w','File',[['exportHtml','Esporta come pagina HTML','export','',{short:'Esporta HTML'}]]);
 def('x','File',[['exportCSV','Esporta il foglio in CSV','export','',{short:'Esporta CSV'}],['importCSV','Importa un file CSV','import','',{short:'Importa CSV'}]]);
-def('wxp','Generale',[
+def('wxpd','Generale',[
  ['palette','Cerca comando','search','Alt+Q',{g:1,short:'Cerca comando'}],
  ['shortcuts','Scorciatoie da tastiera','keyboard','Ctrl+/',{g:1,short:'Scorciatoie'}],
  ['help','Informazioni e limiti','info','',{short:'Informazioni'}],
@@ -28,13 +30,15 @@ def('wxp','Generale',[
  ['switchWord','Passa a Testo','t:T','Ctrl+Alt+W',{g:1}],
  ['switchExcel','Passa a Calcolo','t:C','Ctrl+Alt+X',{g:1}],
  ['switchPage','Passa a Impagina','t:I','Ctrl+Alt+I',{g:1}],
- ['undo','Annulla','undo','Ctrl+Z',{short:'Annulla'}],
- ['redo','Ripeti','redo','Ctrl+Y / Ctrl+Maiusc+Z',{short:'Ripeti'}],
+ ['switchPdf','Passa a PDF','t:P','Ctrl+Alt+P',{g:1}],
+ ['themeDark','Tema scuro','moon','',{short:'Tema scuro',toggle:()=>prefs.theme==='dark'}],
+ ['contrast','Contrasto elevato','contrast','',{short:'Contrasto elevato',toggle:()=>prefs.contrast}]]);
+def('wxp','Generale',[
  ['zoomUp','Aumenta zoom','zoomIn','',{short:'Zoom avanti'}],
  ['zoomDown','Riduci zoom','zoomOut','',{short:'Zoom indietro'}],
  ['zoomReset','Zoom al 100%','t:1:1','',{short:'100%'}],
- ['themeDark','Tema scuro','moon','',{short:'Tema scuro',toggle:()=>prefs.theme==='dark'}],
- ['contrast','Contrasto elevato','contrast','',{short:'Contrasto elevato',toggle:()=>prefs.contrast}]]);
+ ['undo','Annulla','undo','Ctrl+Z',{short:'Annulla'}],
+ ['redo','Ripeti','redo','Ctrl+Y / Ctrl+Maiusc+Z',{short:'Ripeti'}]]);
 def('wx','Generale',[
  ['readStatus','Leggi posizione e formattazione','speak','Alt+Maiusc+I',{g:1,short:'Leggi stato'}],
  ['cut','Taglia','cut','Ctrl+X',{native:1}],

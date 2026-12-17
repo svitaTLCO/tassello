@@ -32,6 +32,6 @@ function loadProject(o,silent=false){const ok=o&&Array.isArray(o.sheets)&&o.shee
  const target=APPS[o.mode]?o.mode:'word';state.mode=target==='word'?'excel':'word';hist=[];redo=[];invalidate();setMode(target,{focus:!silent});setZoom(state.zoom);
  suppressAutosave=false;if(silent)return;schedulePersist();toast('Progetto ripristinato')}
 function resetWordDocument(){$('wordEditor').innerHTML='<p><br></p>';state.wordHTML='<p><br></p>';wordHistReset();state.layout={...LAYOUT_DEFAULT,nav:state.layout.nav,marks:state.layout.marks};Object.assign(state,{comments:{},sections:{},biblio:{style:'apa',sources:[]},cc:{},styles:{}});if(formMode)toggleFormMode(false);applyDocStyle();mergeIdx=-1;applyLayout();renderComments()}
-async function newDocument(){if(isPage()){pageNewDialog();return}const word=isWord();if(!(await confirmAction(`Creare un nuovo ${word?'documento':'foglio di calcolo'}? Salva prima le modifiche importanti.`)))return;
+async function newDocument(){if(isPage()){pageNewDialog();return}if(isPdf())return;const word=isWord();if(!(await confirmAction(`Creare un nuovo ${word?'documento':'foglio di calcolo'}? Salva prima le modifiche importanti.`)))return;
  if(word){resetWordDocument();state.wordTitle='Documento1';wordChanged()}else if(isCalc()){Object.assign(state,{sheets:[blankSheet()],names:[],sheet:0,excelTitle:'Calcolo1'});hist=[];redo=[];bump();renderSheetTabs()}
  $('docTitle').value=currentTitle();schedulePersist();updateTitle();toast('Nuovo file creato')}

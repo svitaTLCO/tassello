@@ -166,6 +166,7 @@
 <button type="button" id="switchWord" aria-pressed="true" aria-keyshortcuts="Control+Alt+W" data-tip="Testo (Ctrl+Alt+W)"><span class="app-logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h9"></path></svg></span><span class="app-name">Testo</span></button>
 <button type="button" id="switchExcel" aria-pressed="false" aria-keyshortcuts="Control+Alt+X" data-tip="Calcolo (Ctrl+Alt+X)"><span class="app-logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M5 5h14v14H5zM5 12h14M12 5v14"></path></svg></span><span class="app-name">Calcolo</span></button>
 <button type="button" id="switchPage" aria-pressed="false" aria-keyshortcuts="Control+Alt+I" data-tip="Impagina (Ctrl+Alt+I)"><span class="app-logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"><path d="M4 4h16v16H4zM4 11h8M12 4v16"></path></svg></span><span class="app-name">Impagina</span></button>
+<button type="button" id="switchPdf" aria-pressed="false" aria-keyshortcuts="Control+Alt+P" data-tip="PDF (Ctrl+Alt+P)"><span class="app-logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7"></path></svg></span><span class="app-name">PDF</span></button>
 </div>
 </div>
 <div class="tile doc-tile"><label class="sr-only" for="docTitle">Nome del file</label><input id="docTitle" value="Documento1" autocomplete="off" spellcheck="false"><span class="save-state" id="saveState">Bozza sul dispositivo</span></div>
@@ -197,6 +198,12 @@
 <div class="sheet-bar" id="sheetBar"><div class="sheet-tabs" id="sheetTabs" role="tablist" aria-label="Fogli di lavoro"></div><button type="button" class="sheet-add" id="addSheet" aria-label="Nuovo foglio" aria-keyshortcuts="Shift+F11" data-tip="Nuovo foglio (Maiusc+F11)"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
 <div id="excelPrint" class="print-sheet"></div>
 </div>
+<div id="pdfPane" class="editor-pane hidden">
+<section class="pdf-start tile" id="pdfStart" aria-labelledby="pdfStartTitle"><h2 id="pdfStartTitle">Leggi un PDF</h2><p>Scegli un file o trascinalo qui. Il documento si apre nel browser e resta sul tuo dispositivo.</p><button type="button" class="btn primary" id="pdfOpenBtn">Apri un PDF</button></section>
+<div class="pdf-work" id="pdfWork" hidden><section class="pdf-view tile" aria-labelledby="pdfViewTitle"><h2 class="sr-only" id="pdfViewTitle">Documento</h2>
+<div class="pdf-scroll" id="pdfScroll" tabindex="0" role="region" aria-labelledby="pdfViewTitle"><div id="pdfPages"></div></div>
+<div class="viewbar" id="pdfBar" role="group" aria-label="Vista del PDF"></div></section></div>
+</div>
 <div id="pagePane" class="editor-pane hidden">
 <section class="pg-start" id="pgStart" aria-labelledby="pgStartTitle" hidden><h2 id="pgStartTitle">Che cosa vuoi impaginare?</h2><p>Scegli un formato: margini, colonne, mastri e stili sono già pronti, e si cambiano quando vuoi. Dopo potrai collegare una cartella del computer con immagini, dati e testi.</p>
 <label class="check"><input type="checkbox" id="pgSample" checked> Parti da un modello, con cornici e testi di esempio da sostituire</label>
@@ -226,7 +233,7 @@
 </main>
 <footer class="status" id="statusbar" aria-label="Barra di stato">
 <button type="button" class="st-btn lead" id="layoutBtn" aria-haspopup="menu" aria-expanded="false" data-tip="Mostra, riduci o togli i riquadri"><svg class="ico" aria-hidden="true"><use href="#i-mosaic"/></svg><span>Tasselli</span></button>
-<span class="chip" id="statusText">Pronto</span><span class="status-word" id="wordStats"></span><span id="excelStats" class="status-excel"></span><span id="pgStats" class="status-page"></span><span class="grow"></span>
+<span class="chip" id="statusText">Pronto</span><span class="status-word" id="wordStats"></span><span id="excelStats" class="status-excel"></span><span id="pgStats" class="status-page"></span><span id="pdfStats" class="status-pdf"></span><span class="grow"></span>
 <button type="button" class="st-btn" id="kbdBtn" aria-haspopup="dialog" aria-keyshortcuts="Control+/" data-tip="Scorciatoie da tastiera (Ctrl+/)"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg><span>Scorciatoie</span></button>
 <button type="button" class="st-btn" id="helpBtn" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span>Informazioni</span></button>
 <div class="zoom chip" role="group" aria-label="Zoom"><button type="button" class="st-btn icon" id="zoomMinus" aria-label="Riduci zoom"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg></button><input type="range" id="zoomSlider" value="100" min="60" max="160" step="10" aria-label="Livello di zoom" aria-valuetext="100%"><button type="button" class="st-btn icon" id="zoomPlus" aria-label="Aumenta zoom"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><output id="zoomText" for="zoomSlider" aria-hidden="true">100%</output></div>
@@ -249,7 +256,7 @@
 <div id="filepanel" class="filepanel" role="dialog" aria-modal="true" aria-labelledby="fileTitle" hidden>
 <nav class="file-side" aria-label="Menu File">
 <button type="button" class="file-back" id="fileBack" data-file-action="close"><svg class="ico" aria-hidden="true"><use href="#i-back"/></svg>Torna al documento</button>
-<button type="button" data-file-action="new"><svg class="ico" aria-hidden="true"><use href="#i-new"/></svg>Nuovo</button>
+<button type="button" class="no-d" data-file-action="new"><svg class="ico" aria-hidden="true"><use href="#i-new"/></svg>Nuovo</button>
 <button type="button" class="p-only" data-file-action="pgTemplates"><svg class="ico" aria-hidden="true"><use href="#i-new"/></svg>Nuovo da modello</button>
 <button type="button" class="w-only" data-file-action="templates"><svg class="ico" aria-hidden="true"><use href="#i-new"/></svg>Nuovo da modello</button>
 <button type="button" data-file-action="open"><svg class="ico" aria-hidden="true"><use href="#i-open"/></svg>Apri</button>
@@ -261,7 +268,7 @@
 <button type="button" class="p-only" data-file-action="pgCheck"><svg class="ico" aria-hidden="true"><use href="#i-a11y"/></svg>Verifica dell’accessibilità</button>
 <button type="button" class="w-only" data-file-action="versions"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>Cronologia versioni</button>
 <button type="button" data-file-action="export"><svg class="ico" aria-hidden="true"><use href="#i-export"/></svg><span id="exportLabel">Esporta HTML</span></button>
-<button type="button" data-file-action="print"><svg class="ico" aria-hidden="true"><use href="#i-print"/></svg>Stampa o PDF</button>
+<button type="button" class="no-d" data-file-action="print"><svg class="ico" aria-hidden="true"><use href="#i-print"/></svg>Stampa o PDF</button>
 <button type="button" data-file-action="shortcuts"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg>Scorciatoie da tastiera</button>
 <button type="button" data-file-action="help"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg>Informazioni e limiti</button>
 </nav>
@@ -273,7 +280,7 @@
 <button type="button" class="file-tile" data-file-action="print"><svg class="ico" aria-hidden="true"><use href="#i-print"/></svg><b>Stampa o PDF</b><span>Con la stampa del browser, nel formato del documento</span></button>
 </div>
 <div class="file-tiles wx-only">
-<button type="button" class="file-tile" data-file-action="open"><svg class="ico" aria-hidden="true"><use href="#i-open"/></svg><b>Apri</b><span>Documenti DOCX, fogli XLSX, CSV, HTML, TXT e progetti JSON</span></button>
+<button type="button" class="file-tile" data-file-action="open"><svg class="ico" aria-hidden="true"><use href="#i-open"/></svg><b>Apri</b><span>Documenti DOCX, fogli XLSX, PDF, CSV, HTML, TXT e progetti JSON</span></button>
 <button type="button" class="file-tile" data-file-action="save"><svg class="ico" aria-hidden="true"><use href="#i-save"/></svg><b>Salva</b><span>Scarica il documento DOCX o la cartella di lavoro XLSX</span></button>
 <button type="button" class="file-tile" data-file-action="backup"><svg class="ico" aria-hidden="true"><use href="#i-backup"/></svg><b>Progetto completo</b><span>Copia di sicurezza modificabile di Testo e Calcolo insieme</span></button>
 <button type="button" class="file-tile" data-file-action="print"><svg class="ico" aria-hidden="true"><use href="#i-print"/></svg><b>Stampa o PDF</b><span>Usa la finestra di stampa del browser</span></button>
@@ -293,7 +300,7 @@
 <div id="menu" class="ctxmenu" role="menu" hidden></div>
 <div id="tip" class="tip" aria-hidden="true" hidden></div>
 <div id="fxHint" class="fx-hint" aria-hidden="true" hidden></div>
-<input id="fileInput" class="hidden" type="file" accept=".docx,.xlsx,.csv,.tsv,.json,.html,.htm,.txt" tabindex="-1" aria-hidden="true">
+<input id="fileInput" class="hidden" type="file" accept=".pdf,.docx,.xlsx,.csv,.tsv,.json,.html,.htm,.txt" tabindex="-1" aria-hidden="true">
 <input id="imageInput" class="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" tabindex="-1" aria-hidden="true">
 <script>
 (()=>{'use strict';

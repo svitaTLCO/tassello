@@ -22,7 +22,7 @@ const CELL_REF_RE=/^\$?([a-z]{1,3})\$?(\d+)$/i;
 function parseRef(text){const m=CELL_REF_RE.exec(String(text??'').trim());if(!m)return null;const r=Number(m[2])-1,c=colNo(m[1]);return r<0||c<0||r>=1048576||c>=16384?null:{r,c}}
 // Nomi dei file: niente caratteri vietati da Windows, al massimo 80 caratteri, estensione corretta.
 function safeFileName(name){const s=String(name||'').replace(/[\x00-\x1f\\/:*?"<>|]/g,'_').trim().slice(0,80);return s||'Documento'}
-const extName=(name,ext)=>`${safeFileName(name).replace(/\.(?:docx|xlsx|csv|html|json|txt)$/i,'')}.${ext}`;
+const extName=(name,ext)=>`${safeFileName(name).replace(/\.(?:docx|xlsx|csv|html|json|txt|pdf)$/i,'')}.${ext}`;
 function download(content,fileName,mime){const payload=content instanceof Blob?content:new Blob([content],{type:mime||'application/octet-stream'}),url=URL.createObjectURL(payload),link=Object.assign(document.createElement('a'),{href:url,download:fileName});link.style.display='none';document.body.append(link);link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);link.remove()}
 // Pacchetti OOXML (DOCX e XLSX): dichiarazione XML, spazi dei nomi, tipi di contenuto e relazioni.
 const XML_DECL='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';

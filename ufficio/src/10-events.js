@@ -4,10 +4,10 @@ $('skipDoc').onclick=e=>{e.preventDefault();focusDocument()};
 $('skipTools').onclick=e=>{e.preventDefault();(toolItems()[toolFocus]||$('fileBtn')).focus()};
 // Barra
 for(const [mode,a] of Object.entries(APPS))$(a.button).onclick=()=>setMode(mode);
-$('docTitle').addEventListener('input',e=>{if(isPage())pageRetitle(e.target.value);else state[isWord()?'wordTitle':'excelTitle']=e.target.value;updateTitle();schedulePersist()});
+$('docTitle').addEventListener('input',e=>{if(isPdf()){Pv.name=e.target.value;updateTitle();return}if(isPage())pageRetitle(e.target.value);else state[isWord()?'wordTitle':'excelTitle']=e.target.value;updateTitle();schedulePersist()});
 $('docTitle').addEventListener('keydown',ev=>{if(ev.key!=='Enter'&&ev.key!=='Escape')return;ev.preventDefault();focusDocument()});
 for(const id of ['paletteBtn','saveTop','layoutBtn'])$(id).addEventListener('mousedown',e=>{if(isWord())e.preventDefault()});
-$('saveTop').onclick=()=>runCommand(isPage()?'pgSave':'save');$('layoutBtn').onclick=()=>runCommand('layoutMenu');
+$('saveTop').onclick=()=>runCommand(isPage()?'pgSave':isPdf()?'pdCopy':'save');$('layoutBtn').onclick=()=>runCommand('layoutMenu');
 $('paletteBtn').onclick=()=>runCommand('palette');$('kbdBtn').onclick=()=>runCommand('shortcuts');$('helpBtn').onclick=()=>runCommand('help');$('fileBtn').onclick=openFilePanel;
 // Cassetti
 $('ribbon').addEventListener('mousedown',e=>{if(isWord()&&e.target.closest('button[data-action]'))e.preventDefault()});
@@ -24,7 +24,7 @@ document.addEventListener('pointerdown',hideTip,true);document.addEventListener(
 const takeFile=input=>{const file=input.files[0];input.value='';return file};
 $('fileInput').onchange=async e=>{const file=takeFile(e.target);closeFilePanel(false);if(file)await openFile(file)};
 $('imageInput').onchange=e=>{const file=takeFile(e.target);if(file)readImage(file)};
-const FILE_PANEL_ACTIONS={new:()=>runCommand('new'),open:()=>runCommand('open'),save:()=>runCommand('save'),backup:()=>projectBackup(),export:()=>runCommand(isWord()?'exportHtml':isCalc()?'exportCSV':'pgExportPng'),
+const FILE_PANEL_ACTIONS={new:()=>runCommand('new'),open:()=>runCommand('open'),save:()=>runCommand('save'),backup:()=>projectBackup(),export:()=>runCommand(isWord()?'exportHtml':isCalc()?'exportCSV':isPage()?'pgExportPng':'pdCopy'),
  pgSave:()=>runCommand('pgSave'),pgTemplates:()=>runCommand('pgTemplates'),pgSaveTpl:()=>runCommand('pgSaveTpl'),pgFolder:()=>runCommand('pgFolder'),pgCheck:()=>runCommand('pgCheck'),
  print:()=>runCommand('print'),shortcuts:()=>runCommand('shortcuts'),templates:()=>runCommand('templates'),versions:()=>runCommand('versionHistory'),help:()=>runCommand('help')};
 $('filepanel').addEventListener('click',e=>{const action=e.target.closest('[data-file-action]')?.dataset.fileAction;if(action===undefined)return;closeFilePanel(true);if(Object.hasOwn(FILE_PANEL_ACTIONS,action))FILE_PANEL_ACTIONS[action]()});
@@ -121,4 +121,7 @@ document.addEventListener('pointerdown',e=>{if(menuState&&!e.target.closest('#me
 // File trascinati sulla pagina (fuori dal documento): si aprono come con Apri.
 const carriesFiles=e=>[...(e.dataTransfer?.types||[])].includes('Files');
 document.addEventListener('dragover',e=>{if(carriesFiles(e))e.preventDefault()});
-document.addEventListener('drop',e=>{const files=e.dataTransfer?.files,file=files?.[0];if(!file||e.target.closest('#wordEditor'))return;e.preventDefault();if(isPage())pageOpenFiles(files);else openFile(file)});
+document.addEventListener('drop',e=>{const files=e.dataTransfer?.files,file=files?.[0];if(!file||e.target.closest('#wordEditor'))return;e.preventDefault();dropFiles([...files])});
+// Fra i file trascinati un PDF va nel lettore, da qualunque app; gli altri si aprono come con Apri.
+async function dropFiles(files){const pdf=files.find(f=>/\.pdf$/i.test(f.name)||f.type==='application/pdf')||(await pdfIsFile(files[0])?files[0]:null);
+ if(pdf)await pdfOpenFile(pdf);else if(isPage())pageOpenFiles(files);else openFile(files[0])}

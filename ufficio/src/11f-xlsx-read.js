@@ -85,7 +85,7 @@ function exportCSV(){const s=sheet(),{rows,cols}=sheetExtent(s),field=t=>/[;"\n]
  const lines=Array.from({length:rows+1},(_,r)=>Array.from({length:cols+1},(_,c)=>field(String(displayValue(r,c,s)))).join(';'));
  const text='\uFEFF'+lines.join('\r\n');toast('Esportato in CSV solo il foglio attivo');download(text,extName(state.excelTitle,'csv'),CSV_MIME)}
 // Apertura di un file: il tipo si riconosce dall'estensione (DOCX, XLSX, CSV e TSV, HTML e testo, backup JSON).
-const currentTitle=()=>isWord()?state.wordTitle:isCalc()?state.excelTitle:Pg.p?.title??'';
+const currentTitle=()=>isWord()?state.wordTitle:isCalc()?state.excelTitle:isPage()?Pg.p?.title??'':Pv.name;
 async function openText(file,base,ext){const body=await file.text();$('wordEditor').innerHTML=ext==='txt'?`<p>${esc(body).replace(/\n/g,'<br>')}</p>`:sanitizeHTML(body);wordHistReset();wordChanged();setMode('word');state.wordTitle=base;toast('Documento aperto'+altNotice())}
 async function openSheetTable(file,base){importCSV(await file.text());state.excelTitle=base}
 const OPENERS=new Map([
@@ -93,11 +93,11 @@ const OPENERS=new Map([
  ['docx',async(file,base)=>{importDocx(await zipEntries(await file.arrayBuffer()));state.wordTitle=base}],
  ['json',async file=>{const o=JSON.parse(await file.text());if(o?.programma==='Tassello Impagina'){setMode('impagina',{focus:false});await pageLoadProject(o,file.name);return}loadProject(o)}],
  ['csv',openSheetTable],['tsv',openSheetTable],['html',openText],['htm',openText],['txt',openText]]);
-async function openFile(file){if(!file)return;if(isPage()){await pageOpenFiles([file]);return}const name=file.name||'file',ext=name.split('.').pop().toLowerCase(),base=name.replace(/\.[^.]+$/,'');
+async function openFile(file){if(!file)return;if(await pdfIsFile(file)){await pdfOpenFile(file);return}if(isPage()){await pageOpenFiles([file]);return}const name=file.name||'file',ext=name.split('.').pop().toLowerCase(),base=name.replace(/\.[^.]+$/,'');
  try{status(`Apertura di ${name}…`);const open=OPENERS.get(ext);if(!open)throw Error('Formato non supportato');await open(file,base,ext);
   if(ext!=='json')$('docTitle').value=currentTitle();schedulePersist();updateTitle();status('Aperto: '+name)}
  catch(err){console.error(err);toast('Impossibile aprire il file: '+err.message);status('Errore: '+err.message)}}
-async function fileSave(){if(isPage()){pageSave();return}try{(isWord()?exportDocx:exportXlsx)();await persist()}catch(err){console.error(err);toast('Impossibile salvare: '+err.message)}}
+async function fileSave(){if(isPage()){pageSave();return}if(isPdf()){pdfCopy();return}try{(isWord()?exportDocx:exportXlsx)();await persist()}catch(err){console.error(err);toast('Impossibile salvare: '+err.message)}}
 function projectBackup(){download(JSON.stringify(snapshot(),null,2),extName(currentTitle(),'json'),'application/json');toast('Copia di sicurezza del progetto scaricata')}
 // Pagina HTML autonoma con il documento e uno stile essenziale.
 function htmlExport(){const body=sanitizeHTML($('wordEditor').innerHTML).replace(/ contenteditable="false"/g,'');

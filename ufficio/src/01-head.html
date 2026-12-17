@@ -308,7 +308,7 @@ html[data-contrast=high] .chart{border:2px solid #000}
 .st-btn .ico{width:16px;height:16px}
 .zoom{display:flex;align-items:center;gap:2px;padding:0 4px;flex-shrink:0}
 #wordStats,#excelStats,#pgStats{height:34px;line-height:34px;padding:0 12px;border-radius:var(--r-md);background:var(--surface);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-#wordStats:empty,#excelStats:empty,#pgStats:empty,#app.excel #layoutBtn{display:none!important}
+#wordStats:empty,#excelStats:empty,#pgStats:empty,#pdfStats:empty,#app.excel #layoutBtn{display:none!important}
 .zoom input[type=range]{width:100px;accent-color:var(--accent)}
 .zoom output{min-width:40px;text-align:right}
 .status-excel{display:none}#app.excel .status-excel{display:block}#app.excel .status-word{display:none}
@@ -568,8 +568,8 @@ html[data-mode=impagina]{--accent:#b35500;--accent-strong:#8a4100;--accent-text:
 html[data-theme=dark][data-mode=impagina]{--accent-text:#f5b37a;--accent-soft:#3d2614;--grout:#17110c;--grout-deep:#0d0906}
 html[data-contrast=high][data-mode=impagina]{--accent-text:#5c2b00;--grout:#fff;--grout-deep:#fff}
 html[data-contrast=high][data-theme=dark][data-mode=impagina]{--accent-text:#ffc999;--grout:#000;--grout-deep:#000}
-html:not([data-mode=word]) .w-only,html[data-mode=impagina] .wx-only,html:not([data-mode=impagina]) .p-only{display:none!important}
-.status-page{display:none}#app.impagina .status-page{display:block}#app.impagina .status-word,#app.impagina .zoom{display:none}
+html:not([data-mode=word]) .w-only,html:is([data-mode=impagina],[data-mode=pdf]) .wx-only,html[data-mode=pdf] .no-d,html:not([data-mode=impagina]) .p-only{display:none!important}
+.status-page,.status-pdf{display:none}#app.impagina .status-page,#app.pdf .status-pdf{display:block}:is(#app.impagina,#app.pdf) :is(.status-word,.zoom){display:none}
 #pagePane{min-width:0}
 .pg-work{display:flex;flex:1;min-height:0;min-width:0}
 .pg-side,.pg-props{background:var(--surface);display:flex;flex-direction:column;min-height:0;min-width:0}
@@ -647,4 +647,14 @@ html:not([data-mode=word]) .w-only,html[data-mode=impagina] .wx-only,html:not([d
 @media (max-width:900px){.pg-work{flex-direction:column;gap:var(--gap);overflow:auto}.pg-view{min-height:300px;flex:none;order:0!important}}
 @media print{html[data-mode=impagina] #app,html[data-mode=impagina] .msg,html[data-mode=impagina] .tip{display:none!important}html[data-mode=impagina] .pg-print{display:block!important}.pg-pp{position:relative;overflow:hidden;break-after:page}.pg-pp:last-child{break-after:auto}.pg-pp>svg{display:block}
  .pg-sr{position:absolute;left:0;top:0;width:100%;font-size:2px;line-height:1;border-collapse:collapse}.pg-sr,.pg-sr *{color:transparent!important;background:none!important;border:0!important;padding:0!important}}
+/* App PDF. */
+html[data-mode=pdf]{--accent:#7a3db8;--accent-strong:#5d2b91;--accent-text:#5d2b91;--accent-soft:#f1e8fa;--sel-tint:rgba(122,61,184,.14);--grout:#e4dcee;--grout-deep:#d5c9e3}
+html[data-theme=dark][data-mode=pdf]{--accent-text:#cfadf2;--accent-soft:#33204a;--grout:#130f18;--grout-deep:#0a080d}
+html[data-contrast=high][data-mode=pdf]{--accent-text:#3a0f66;--grout:#fff;--grout-deep:#fff}
+html[data-contrast=high][data-theme=dark][data-mode=pdf]{--accent-text:#e0c8ff;--grout:#000;--grout-deep:#000}
+.pdf-start{flex:1;overflow:auto;padding:32px 40px}.pdf-start h2{font-size:26px;font-weight:600;margin:0 0 6px}.pdf-start p{color:var(--text-2);max-width:760px;margin:0 0 16px}
+.pdf-work{display:flex;flex:1;min-height:0;min-width:0}
+.pdf-view{order:100;flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--canvas);overflow:hidden}
+.pdf-scroll{flex:1;min-height:160px;overflow:auto;position:relative}.pdf-scroll:focus-visible{outline-offset:-3px}
+.pdf-page{position:relative;margin:16px auto;width:max-content;background:#fff;box-shadow:0 2px 10px rgba(20,24,34,.22)}.pdf-page canvas{display:block}
 </style></head>
