@@ -71,4 +71,10 @@ test('linee sottili con scale diverse in x e y: un punto di spessore in ogni ver
     eq([dark(100, 100), dark(98.4, 100), dark(101.6, 100)], [true, false, false], 'verticale, ' + lw); eq([dark(150, 100), dark(150, 98.4), dark(150, 101.6)], [true, false, false], 'orizzontale, ' + lw); }
   const r = await draw(await open('1 0 0 .02 0 0 cm 10 w 100 1000 m 100 9000 l S 120 5000 m 190 5000 l S')), dark = (x, y) => r.p(x, y)[0] < 128;
   eq([dark(104, 100), dark(106, 100), dark(150, 100), dark(150, 102)], [true, false, true, false], 'larga in un verso solo'); });
+test('sfumature non estese: il salto al trasparente non sta sull’estremo, dove Safari lo ignora', async () => {
+  const fn = '/Function<</FunctionType 2/Domain[0 1]/N 1/C0[1 0 0]/C1[0 0 1]>>/ColorSpace/DeviceRGB', one = async sh => { const all = [], d = await open('/S sh', `/Shading<</S<<${sh}${fn}>>>>`), c = makeCanvas(200, 200), add = (n, g) => { const old = g[n].bind(g); g[n] = (...a) => { const r = old(...a); all.push(r); return r; }; }; add('createLinearGradient', c.ctx); add('createRadialGradient', c.ctx); await pdfRender(d, d.pages[0], c.ctx, opt); return { s: all[0].stops, p: (x, y) => c.ctx.pixel(x, 200 - y).slice(0, 3).map(Math.round) }; };
+  const white = [255, 255, 255], far = s => { ok(s[0][1][3] === 0 && s[1][0] > s[0][0], 'inizio: ' + JSON.stringify(s.slice(0, 2))); ok(s.at(-1)[1][3] === 0 && s.at(-2)[0] < s.at(-1)[0], 'fine: ' + JSON.stringify(s.slice(-2))); };
+  let r = await one('/ShadingType 2/Coords[50 0 150 0]'); far(r.s); eq([r.p(49, 50), r.p(151, 50)], [white, white]); near(r.p(51, 50)[0], 252, 4); near(r.p(149, 50)[2], 252, 4);
+  r = await one('/ShadingType 3/Coords[100 100 20 100 100 80]'); far(r.s); eq([r.p(100, 100), r.p(119, 100), r.p(181, 100)], [white, white, white]); near(r.p(121, 100)[0], 250, 5); near(r.p(179, 100)[2], 250, 5);
+  r = await one('/ShadingType 3/Coords[100 100 0 100 100 80]'); near(r.p(100, 101)[0], 252, 5); eq(r.p(181, 100), white); ok(r.s.at(-2)[0] < 1); r = await one('/ShadingType 3/Coords[100 100 80 100 100 0]'); eq(r.p(181, 100), white); ok(r.s[1][0] > 0); });
 await run('Uso');

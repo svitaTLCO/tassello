@@ -315,11 +315,13 @@ class PdfPainter{
    let ball=null;if(type===2||type===3){const k=await nums('Coords'),dom=await nums('Domain'),ext=await doc.list(d.get('Extend'));if(k.length<(type===2?4:6)||!k.every(Number.isFinite))return skip();const [a,z]=dom.length===2?dom:[0,1];
     // Due cerchi uno fuori dall'altro e senza prolungamento: il canvas sceglie sempre il cerchio più avanti, anche se non si vede. Si fa punto per punto.
     ball=type===3&&(ext[0]!==true||ext[1]!==true)&&Math.hypot(k[3]-k[0],k[4]-k[1])>Math.abs(k[5]-k[2])?{k,ext,tab:Array.from({length:1025},(_,i)=>[...cs.rgb(fn([a+(z-a)*i/1024]))])}:null;
-    if(!ball){this.brush(m,alpha);const c=this.c,g=type===2?c.createLinearGradient(k[0],k[1],k[2],k[3]):c.createRadialGradient(k[0],k[1],Math.max(0,k[2]),k[3],k[4],Math.max(0,k[5]));
-    if(ext[0]!==true)g.addColorStop(0,'rgba(0,0,0,0)');
+    if(!ball){// Safari ignora il trasparente messo proprio sull'estremo: la sfumatura si allunga un poco, e il salto cade all'interno.
+     const n=type===2?2:3,dr=type===3?k[5]-k[2]:0,lo=ext[0]===true?0:dr>0?Math.min(1/64,Math.max(0,k[2])/dr):1/64,hi=ext[1]===true?0:dr<0?Math.min(1/64,Math.max(0,k[5])/-dr):1/64,all=1+lo+hi,at=t=>Math.min(1,(t+lo)/all);for(let i=0;i<n;i++){const v=k[n+i]-k[i];k[n+i]+=v*hi;k[i]-=v*lo}
+     this.brush(m,alpha);const c=this.c,g=type===2?c.createLinearGradient(k[0],k[1],k[2],k[3]):c.createRadialGradient(k[0],k[1],Math.max(0,k[2]),k[3],k[4],Math.max(0,k[5]));
+    if(ext[0]!==true){g.addColorStop(0,'rgba(0,0,0,0)');if(lo)g.addColorStop(at(0),'rgba(0,0,0,0)')}
     // I colori si calcolano una volta per sfumatura. Delle 257 prove restano solo quelle che una riga dritta fra le vicine non dà già.
     const memo=doc.shades??=new WeakMap(),raw=d.get('ColorSpace');let e=memo.get(o);if(!e||e.cs!==cs&&raw instanceof PdfName){const ts=Array.from({length:257},(_,i)=>i/256);for(const b of fn.breaks||[]){const t=(b-a)/(z-a);if(t>1e-6&&t<1-1e-6)ts.push(t-1e-7,t)}ts.sort((x,y)=>x-y);memo.set(o,e={cs,all:ts.map(t=>[t,[...cs.rgb(fn([a+(z-a)*t]))]])});e.few=pdfStops(e.all)}
-    for(const [t,v] of this.s.xf?e.all:e.few)g.addColorStop(t,this.ink(v).css);if(ext[1]!==true)g.addColorStop(1,'rgba(0,0,0,0)');
+    for(const [t,v] of this.s.xf?e.all:e.few)g.addColorStop(at(t),this.ink(v).css);if(ext[1]!==true){if(hi)g.addColorStop(at(1),'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,0)')}
     const r=pdfBounds(inv,[b.x,b.y,b.x+b.w,b.y+b.h]);c.fillStyle=g;c.fillRect(r[0],r[1],r[2]-r[0],r[3]-r[1]);return}}
    // Gli altri tipi si calcolano punto per punto su un foglio grande quanto l'area visibile, o meno se è enorme.
    // Una funzione lenta si calcola su meno punti: il tempo in tutto resta intorno ai due secondi.
