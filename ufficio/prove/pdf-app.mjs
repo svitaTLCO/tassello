@@ -475,10 +475,34 @@ prova('ricaricando si torna allo stesso PDF, alla stessa pagina e allo stesso zo
   await a.reload(); await a.until(`state.mode==='pdf'&&Pv.ready&&Pv.name==='otto'`, 15000); await a.until(`Pv.page===5`); eq(await a.eval(`Math.round(Pv.zoom*100)`), 150);
   await a.eval(`runCommand('backup');return 1`); ok((await a.said(300)).some(t => /non è disponibile in PDF/.test(t)), 'il progetto JSON si può fare dal PDF');
 });
-prova('ricaricando un PDF con password: la si chiede di nuovo; con Esc si resta senza documento', async a => {
+prova('ricaricando un PDF con password: la si chiede di nuovo; con Esc il file non resta nella bozza', async a => {
   await a.pick(segreto({ user: 'Lince42zz' }), 'chiuso.pdf'); await a.until(`!$('modalbg').hidden&&document.activeElement.id==='dlg_pw'`); await a.type('Lince42zz'); await a.key('Enter'); await a.until(`Pv.name==='chiuso'&&Pv.ready`); await salvato(a);
   await a.reload(); await a.until(`!$('modalbg').hidden&&document.activeElement.id==='dlg_pw'`, 15000); await a.key('Escape'); await a.until(`$('modalbg').hidden`); eq(await a.eval(`[state.mode,!!Pv.doc,$('pdfStart').hidden]`), ['pdf', false, false]);
-  await a.reload(); await a.until(`!$('modalbg').hidden&&document.activeElement.id==='dlg_pw'`, 15000); await a.type('Lince42zz'); await a.key('Enter'); await a.until(`Pv.name==='chiuso'&&Pv.ready`);
+  await a.until(`!$('modalbg').hidden||true`); await wait(300); eq((await a.eval(DB(`st=>st.getAllKeys()`))).filter(x => /^pdf/.test(x)), []);
+  await a.reload(); await wait(2500); eq(await a.eval(`[$('modalbg').hidden,!!Pv.doc]`), [true, false]);
+});
+prova('ricaricando mentre si lavora in Testo: il PDF torna in sottofondo e l\'app resta Testo', async a => {
+  await a.open(molte(3), 'tre.pdf'); await salvato(a); await a.eval(`setMode('word');schedulePersist();return 1`); await wait(1500);
+  await a.reload(); await a.until(`Pv.doc&&Pv.name==='tre'`, 15000); eq(await a.eval(`[state.mode,!!document.activeElement.closest('#pdfPane')]`), ['word', false]); ok(!(await a.said(200)).some(t => /^PDF/.test(t)), 'annuncia il PDF');
+  await a.eval(`setMode('pdf');return 1`); eq(await a.eval(`[state.mode,Pv.doc.pages.length]`), ['pdf', 3]);
+});
+prova('ricaricando in Testo con un PDF protetto: la password si chiede solo passando a PDF', async a => {
+  await a.pick(segreto({ user: 'Lince42zz' }), 'chiuso.pdf'); await a.until(`!$('modalbg').hidden&&document.activeElement.id==='dlg_pw'`); await a.type('Lince42zz'); await a.key('Enter'); await a.until(`Pv.name==='chiuso'&&Pv.ready`); await salvato(a);
+  await a.eval(`setMode('word');schedulePersist();return 1`); await wait(1500); await a.reload(); await wait(2500); eq(await a.eval(`[state.mode,$('modalbg').hidden]`), ['word', true]);
+  await a.eval(`setMode('pdf');return 1`); await a.until(`!$('modalbg').hidden&&document.activeElement.id==='dlg_pw'`, 8000); await a.type('Lince42zz'); await a.key('Enter'); await a.until(`Pv.name==='chiuso'&&Pv.ready`);
+});
+prova('«Chiudi il PDF»: il documento sparisce dalla vista e dalla bozza', async a => {
+  await a.open(rosso(), 'r.pdf'); await salvato(a); await a.eval(`runCommand('pdClose');return 1`); await a.until(`!Pv.doc`); ok((await a.said(300)).some(t => /chiuso/i.test(t)), 'non dice che è chiuso');
+  eq(await a.eval(`[$('pdfStart').hidden,state.mode]`), [false, 'pdf']); eq((await a.eval(DB(`st=>st.getAllKeys()`))).filter(x => /^pdf/.test(x)), []);
+  await a.reload(); await wait(2000); eq(await a.eval(`!!Pv.doc`), false);
+});
+prova('copia vietata: niente copia neanche con una finestra aperta, da «Trova» o dai titoli della panoramica', async a => {
+  await a.open(segreto({ P: -64 }), 'v.pdf'); await a.until('Pv.texts.size===2');
+  const prova = `const ev=new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:new DataTransfer()});(arg?document.querySelector(arg):document).dispatchEvent(ev);return ev.defaultPrevented`;
+  await a.eval(`getSelection().selectAllChildren(Pv.texts.get(0).el);runCommand('pdInfo');return 1`); await a.until(`!$('modalbg').hidden`); eq(await a.eval(prova, '#dlgBody'), true, 'con le proprietà aperte'); await a.key('Escape'); await a.until(`$('modalbg').hidden`);
+  await a.eval(`getSelection().selectAllChildren(Pv.texts.get(0).el);runCommand('find');return 1`); await wait(150); eq(await a.eval(`$('findText').value`), '', 'Trova si riempie col testo vietato'); await a.eval(`closeFind(false);return 1`);
+  await a.eval(`runCommand('pdOverview');return 1`); await a.until(`!$('modalbg').hidden&&$('pdfSum')`, 8000);
+  eq(await a.eval(`const b=$('pdfSum');getSelection().selectAllChildren(b);const ev=new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:new DataTransfer()});b.dispatchEvent(ev);return ev.defaultPrevented`), true, 'dalla panoramica');
 });
 prova('due documenti: nella bozza resta solo il secondo', async a => {
   await a.open(rosso(), 'r.pdf'); await salvato(a); await a.open(blu(), 'b.pdf'); await salvato(a);
