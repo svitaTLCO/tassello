@@ -53,19 +53,29 @@ function pdfFocus(){(Pv.doc?$('pdfScroll'):$('pdfOpenBtn')).focus({preventScroll
 // La tela c'è solo per quelle in vista e una prima e una dopo. Al 100% un pollice è lungo 96 pixel.
 const PDF_AREA=16e6,PDF_ROOM=8e7,PDF_STEPS=[.05,.07,.1,.15,.2,.25,.33,.5,.67,.75,.9,1,1.1,1.25,1.5,1.75,2,2.5,3,4,5,6,8];
 const pdfPx=()=>Pv.zoom*4/3;
-const pdfBoxOf=i=>Pv.boxes[i];
+const pdfBoxOf=i=>Pv.boxes[i]||(Pv.bands&&i>=0&&i<Pv.boxes.length?(pdfBandFill(i/PDF_BAND|0),Pv.boxes[i]):undefined);
 const pdfView=(i,k=pdfPx())=>pdfViewport(Pv.doc.pages[i],k,false,Pv.turn);
 // I browser non fanno elementi alti più di tanto (da 18 a 33 milioni di pixel): con moltissime pagine lo zoom si ferma prima, così l'ultima resta raggiungibile.
 function pdfMaxZoom(high){const el=document.createElement('div');el.style.cssText='position:absolute;visibility:hidden;width:1px;height:1e9px';$('pdfScroll').append(el);const max=el.offsetHeight||17e6;el.remove();return pdfClamp((max*.98-16*Pv.doc.pages.length)/(high*4/3),.05,8)}
-function pdfBuild(){const all=document.createDocumentFragment();let wide=0,high=0;const n=Pv.doc.pages.length;Pv.doc.pages.forEach((p,i)=>{const v=pdfViewport(p,1,false);wide+=v.w;high+=v.h;const el=document.createElement('div');el.className='pdf-page';el.tabIndex=-1;el.setAttribute('role','group');el.setAttribute('aria-label',`Pagina ${i+1} di ${n}${pdfLabelSay(i,', numerata ')}`);el.style.setProperty('--w',v.w);el.style.setProperty('--h',v.h);all.append(el)});Pv.boxes=[...all.children];Pv.vis=null;$('pdfPages').append(all);Pv.tall=Math.max(wide,high);Pv.max=0;$('pdfPageNo').value=1;$('pdfPageOf').textContent='di '+Pv.doc.pages.length.toLocaleString('it-IT')}
+// Oltre PDF_BANDS pagine i riquadri stanno in fasce di PDF_BAND con misura propria: il browser salta stile e misure delle fasce fuori vista.
+const PDF_BAND=256,PDF_BANDS=1500;
+function pdfBoxMake(i,v,n){const el=document.createElement('div');el.className='pdf-page';el.tabIndex=-1;el.setAttribute('role','group');el.setAttribute('aria-label',`Pagina ${i+1} di ${n}${pdfLabelSay(i,', numerata ')}`);el.style.cssText=`--w:${v.w};--h:${v.h}`;return el}
+// Le fasce nascono vuote, con la loro misura: le pagine di una fascia si creano quando servono, le altre poco per volta nei momenti liberi.
+function pdfBuild(){const all=document.createDocumentFragment(),n=Pv.doc.pages.length,big=n>=PDF_BANDS;let wide=0,high=0,bh=0,bw=0,bx=0,by=0;Pv.bands=big?[]:null;Pv.boxes=big?new Array(n):[];
+ for(let i=0;i<n;i++){const v=pdfViewport(Pv.doc.pages[i],1,false);wide+=v.w;high+=v.h;if(!big){all.append(Pv.boxes[i]=pdfBoxMake(i,v,n));continue}bh+=v.h;bw+=v.w;bx=Math.max(bx,v.w);by=Math.max(by,v.h);if(i%PDF_BAND===PDF_BAND-1||i===n-1){const b=document.createElement('div');b.className='pdf-band';b.style.cssText=`--bh:${bh};--bw:${bw};--bx:${bx};--by:${by};--bn:${i%PDF_BAND+1}`;Pv.bands.push(b);all.append(b);bh=bw=bx=by=0}}
+ Pv.vis=null;$('pdfPages').append(all);Pv.tall=Math.max(wide,high);Pv.max=0;$('pdfPageNo').value=1;$('pdfPageOf').textContent='di '+n.toLocaleString('it-IT');if(big)pdfBandIdle(Pv.doc)}
+function pdfBandFill(k){const b=Pv.bands?.[k];if(!b||b.done)return;b.done=true;const n=Pv.doc.pages.length,f=document.createDocumentFragment();for(let i=k*PDF_BAND,e=Math.min(n,i+PDF_BAND);i<e;i++)f.append(Pv.boxes[i]=pdfBoxMake(i,pdfViewport(Pv.doc.pages[i],1,false),n));b.append(f)}
+async function pdfBandIdle(doc){for(let k=0;Pv.doc===doc&&k<Pv.bands.length;k++){if(Pv.bands[k].done)continue;await new Promise(r=>requestIdleCallback?requestIdleCallback(r,{timeout:200}):setTimeout(r,16));if(Pv.doc!==doc)return;pdfBandFill(k)}}
 // Quale pagina sta all'altezza y del documento: l'ultima che comincia prima.
-function pdfPageAt(y){const l=Pv.boxes;let a=0,b=l.length-1;while(a<b){const m=(a+b+1)>>1;if(l[m].offsetTop<=y)a=m;else b=m-1}return a}
-function pdfVisible(){const s=$('pdfScroll'),y=s.scrollTop,end=y+s.clientHeight,l=Pv.boxes;let first=pdfPageAt(y),last=first;if(l[first].offsetTop+l[first].offsetHeight<=y&&first<l.length-1)last=++first;while(last<l.length-1&&l[last+1].offsetTop<end)last++;return Pv.vis={first,last}}
+// Dove sta un riquadro nel documento: con le fasce si somma la posizione della fascia.
+const pdfY=el=>Pv.bands?el.offsetTop+el.parentNode.offsetTop:el.offsetTop,pdfX=el=>Pv.bands?el.offsetLeft+el.parentNode.offsetLeft:el.offsetLeft;
+function pdfPageAt(y){const l=Pv.boxes,B=Pv.bands;let a=0,b=l.length-1;if(B){let c=0,d=B.length-1;while(c<d){const m=(c+d+1)>>1;if(B[m].offsetTop<=y)c=m;else d=m-1}a=c*PDF_BAND;b=Math.min(b,a+PDF_BAND-1);y-=B[c].offsetTop;pdfBandFill(c)}while(a<b){const m=(a+b+1)>>1;if(l[m].offsetTop<=y)a=m;else b=m-1}return a}
+function pdfVisible(){const s=$('pdfScroll'),y=s.scrollTop,end=y+s.clientHeight,l=Pv.boxes;let first=pdfPageAt(y),last=first;if(pdfY(l[first])+l[first].offsetHeight<=y&&first<l.length-1)last=++first;while(last<l.length-1&&pdfY(pdfBoxOf(last+1))<end)last++;return Pv.vis={first,last}}
 // Le pagine in vista all'ultimo spostamento: chi lavora in sottofondo non rifà i conti ogni volta.
 const pdfSeen=()=>Pv.vis||pdfVisible();
 // Un punto della vista ricordato come punto del PDF: dopo un cambio di misura lo si rimette dov'era.
-function pdfHold(x,y){const s=$('pdfScroll');x??=s.clientWidth/2;y??=s.clientHeight/2;const i=pdfPageAt(s.scrollTop+y),el=pdfBoxOf(i),v=pdfView(i),px=s.scrollLeft+x-el.offsetLeft,py=s.scrollTop+y-el.offsetTop,cx=pdfClamp(px,0,v.w),cy=pdfClamp(py,0,v.h),q=pdfInverse(v.matrix);return {i,x,y,ex:px-cx,ey:py-cy,at:[q[0]*cx+q[2]*cy+q[4],q[1]*cx+q[3]*cy+q[5]]}}
-function pdfPut({i,x,y,ex,ey,at}){const s=$('pdfScroll'),el=pdfBoxOf(i),m=pdfView(i).matrix;s.scrollTop=el.offsetTop+m[1]*at[0]+m[3]*at[1]+m[5]+ey-y;s.scrollLeft=el.offsetLeft+m[0]*at[0]+m[2]*at[1]+m[4]+ex-x}
+function pdfHold(x,y){const s=$('pdfScroll');x??=s.clientWidth/2;y??=s.clientHeight/2;const i=pdfPageAt(s.scrollTop+y),el=pdfBoxOf(i),v=pdfView(i),px=s.scrollLeft+x-pdfX(el),py=s.scrollTop+y-pdfY(el),cx=pdfClamp(px,0,v.w),cy=pdfClamp(py,0,v.h),q=pdfInverse(v.matrix);return {i,x,y,ex:px-cx,ey:py-cy,at:[q[0]*cx+q[2]*cy+q[4],q[1]*cx+q[3]*cy+q[5]]}}
+function pdfPut({i,x,y,ex,ey,at}){const s=$('pdfScroll'),el=pdfBoxOf(i),m=pdfView(i).matrix;s.scrollTop=pdfY(el)+m[1]*at[0]+m[3]*at[1]+m[5]+ey-y;s.scrollLeft=pdfX(el)+m[0]*at[0]+m[2]*at[1]+m[4]+ex-x}
 // Il punto al centro. Finché non si scorre resta quello di prima: così ingrandire e tornare indietro, o girare e rigirare, riporta esattamente dov'era.
 const pdfMark=()=>$('pdfScroll').scrollLeft+' '+$('pdfScroll').scrollTop;
 const pdfCentre=()=>Pv.hold&&Pv.mark===pdfMark()?Pv.hold:pdfHold();
@@ -75,11 +85,11 @@ function pdfLayout(hold){const s=$('pdfScroll'),P=$('pdfPages');if(!isPdf()||!Pv
  Pv.max||=pdfMaxZoom(Pv.tall);Pv.zoom=Math.min(Pv.fit?pdfFitZoom():Pv.zoom,Pv.max);const k=pdfPx();P.style.setProperty('--pz',k);P.classList.toggle('turned',Pv.turn%180!==0);
  for(const e of Pv.shown.values())for(const t of [e,e.det])if(t?.c)pdfSize(t,k);
  // La pagina intera si mette in mezzo alla vista.
- if(Pv.fit==='page'&&Pv.ready){const el=pdfBoxOf(Pv.page);s.scrollTop=el.offsetTop-(s.clientHeight-el.offsetHeight)/2;Pv.hold=null}
+ if(Pv.fit==='page'&&Pv.ready){const el=pdfBoxOf(Pv.page);s.scrollTop=pdfY(el)-(s.clientHeight-el.offsetHeight)/2;Pv.hold=null}
  else if(hold){pdfPut(hold);if(mid){Pv.hold=hold;Pv.mark=pdfMark()}}$('pdfZoomInfo').innerHTML=`<span class="sr-only">Zoom </span>${Math.round(Pv.zoom*100)}%`;pdfSync();pdfSoon(Pv.ready?120:0,true)}
 const pdfSize=(t,k)=>{const r=k/t.k;Object.assign(t.c.style,{width:t.c.width*r+'px',height:t.c.height*r+'px',left:(t.x||0)*r+'px',top:(t.y||0)*r+'px'})};
 // La pagina corrente è quella che si vede di più; a parità resta quella di prima.
-function pdfSync(){const s=$('pdfScroll'),{first,last}=pdfVisible(),y=s.scrollTop,H=s.clientHeight,part=i=>{const el=pdfBoxOf(i);if(!el)return 0;const a=el.offsetTop,h=el.offsetHeight;return Math.max(0,Math.min(a+h,y+H)-Math.max(a,y))/Math.max(1,Math.min(h,H))};
+function pdfSync(){const s=$('pdfScroll'),{first,last}=pdfVisible(),y=s.scrollTop,H=s.clientHeight,part=i=>{const el=pdfBoxOf(i);if(!el)return 0;const a=pdfY(el),h=el.offsetHeight;return Math.max(0,Math.min(a+h,y+H)-Math.max(a,y))/Math.max(1,Math.min(h,H))};
  let best=Pv.page,most=part(best)+.01;for(let i=first;i<=last;i++){const p=part(i);if(p>most){most=p;best=i}}Pv.page=best;pdfWarnShow();pdfPersistSoon();if(Pv.full&&Pv.offAt!==best){Pv.offAt=best;pdfOffNear()}for(let i=first-1;i<=last+1;i++){const t=Pv.texts.get(i);if(t){t.used=++Pv.tick;pdfTextPlace(i)}}Pv.hold=pdfCentre();Pv.mark=pdfMark();if(document.activeElement!==$('pdfPageNo'))$('pdfPageNo').value=best+1;$('pdfPageOf').textContent=`di ${Pv.doc.pages.length}${pdfLabelSay(best,' · ')}`;pdfLinkTabs();if(PDF_THUMBS.sel!==best){PDF_THUMBS.sel=best;if(!PDF_THUMBS.el.contains(document.activeElement))PDF_THUMBS.at=best;pdfListShow(PDF_THUMBS)}}
 
 // Che cosa resta da disegnare, dal più urgente: pagine in vista, loro riquadri nitidi, pagina dopo, pagina prima. Intanto si liberano le tele che non servono più.
@@ -89,7 +99,7 @@ function pdfPlan(){const s=$('pdfScroll'),dpr=devicePixelRatio||1,k=pdfPx()*dpr,
   if(e?.k!==k*r)(inside?close:near).push({i,k:k*r,w,h,inside});
   if(!big||!inside||e?.bad){if(e?.det){pdfDrop(e.det);e.det=null}continue}
   // Pagina troppo grande per una tela sola: sotto c'è l'immagine ridotta, sopra un riquadro nitido di ciò che si vede, un po' abbondante.
-  const el=pdfBoxOf(i),x0=Math.max(0,(s.scrollLeft-el.offsetLeft)*dpr),y0=Math.max(0,(s.scrollTop-el.offsetTop)*dpr),x1=Math.min(v.w,(s.scrollLeft+s.clientWidth-el.offsetLeft)*dpr),y1=Math.min(v.h,(s.scrollTop+s.clientHeight-el.offsetTop)*dpr);if(x1<=x0||y1<=y0)continue;
+  const el=pdfBoxOf(i),x0=Math.max(0,(s.scrollLeft-pdfX(el))*dpr),y0=Math.max(0,(s.scrollTop-pdfY(el))*dpr),x1=Math.min(v.w,(s.scrollLeft+s.clientWidth-pdfX(el))*dpr),y1=Math.min(v.h,(s.scrollTop+s.clientHeight-pdfY(el))*dpr);if(x1<=x0||y1<=y0)continue;
   const over=(x1-x0)*(y1-y0),q=Math.min(1,Math.sqrt(15e6/over),16e3/(x1-x0),16e3/(y1-y0)),m=over<7e6?.25:0,mx=(x1-x0)*m,my=(y1-y0)*m,x=Math.floor(Math.max(0,x0-mx)*q),y=Math.floor(Math.max(0,y0-my)*q),W=Math.max(1,Math.ceil(Math.min(v.w,x1+mx)*q)-x),H=Math.max(1,Math.ceil(Math.min(v.h,y1+my)*q)-y),d=e?.det;
   if(!(d&&d.k===k*q&&d.x<=x0*q+1&&d.y<=y0*q+1&&d.x+d.w>=x1*q-1&&d.y+d.h>=y1*q-1))fine.push({i,k:k*q,w:W,h:H,x,y,area:[x,y,W,H],inside})}
  for(const [i,e] of Pv.shown)if(!keep.has(i)){pdfDrop(e);pdfDrop(e.det);e.sorry?.remove();Pv.shown.delete(i)}
@@ -117,7 +127,7 @@ function pdfGoTo(i,at){if(!Pv.doc)return;const s=$('pdfScroll');i=pdfClamp(Math.
  // Se la pagina è adattata alla vista, una di altra misura si adatta di nuovo.
  if(Pv.fit){Pv.page=i;if(Math.abs(Math.min(pdfFitZoom(),Pv.max)/Pv.zoom-1)>.001)pdfLayout(null)}const el=pdfBoxOf(i),v=pdfView(i),m=v.matrix;let y=-8,x=v.w>s.clientWidth?-8:(v.w-s.clientWidth)/2;
  if(at){const q=pdfInverse(m);at=[at[0]??q[4],at[1]??q[5]];y=m[1]*at[0]+m[3]*at[1]+m[5]-8;const X=m[0]*at[0]+m[2]*at[1]+m[4];if(v.w>s.clientWidth)x=X-8}
- s.scrollTop=el.offsetTop+y;s.scrollLeft=el.offsetLeft+x;s.scrollIntoView({block:'nearest'});Pv.page=i;pdfSync();pdfSoon(0)}
+ s.scrollTop=pdfY(el)+y;s.scrollLeft=pdfX(el)+x;s.scrollIntoView({block:'nearest'});Pv.page=i;pdfSync();pdfSoon(0)}
 // Dopo uno spostamento il focus va sulla pagina: così lo screen reader la dice e da lì continua a leggere. Se il focus è altrove, per esempio su un pulsante, resta dov'è e la pagina si annuncia.
 function pdfPageSay(more){const el=pdfBoxOf(Pv.page),a=document.activeElement;if(a!==el&&(a===document.body||$('pdfScroll').contains(a)))el.focus({preventScroll:true});else announce(el.getAttribute('aria-label')+(more||''))}
 function pdfStep(d){const was=Pv.page,n=Pv.doc.pages.length;pdfGoTo(was+d);pdfPageSay(was+d<0?', la prima':was+d>=n?', l’ultima':'')}
@@ -299,7 +309,7 @@ function pdfPick(top,g,one){let d;const w=document.createTreeWalker(top,4,{accep
 // Le pagine che nella selezione non hanno ancora il testo: quelle di un documento più lungo del limite.
 const pdfRangeOf=()=>{const s=getSelection();if(!s.rangeCount||s.isCollapsed)return null;const g=s.getRangeAt(0);return g.intersectsNode($('pdfPages'))?g:null};
 function pdfSelected(g=pdfRangeOf()){if(!g)return '';const a=pdfTextBlock(g.startContainer),b=pdfTextBlock(g.endContainer);return pdfPick($('pdfPages'),g,a&&b&&a.parentNode===b.parentNode)}
-function pdfMissing(g){const l=Pv.boxes,out=[];for(let i=0;i<l.length;i++)if(!Pv.texts.has(i)&&g.intersectsNode(l[i]))out.push(i);return out}
+function pdfMissing(g){const l=Pv.boxes,out=[];for(let i=0;i<l.length;i++)if(l[i]&&!Pv.texts.has(i)&&g.intersectsNode(l[i]))out.push(i);return out}
 // Le pagine senza strato di testo sono tutte dentro la scelta: il loro testo viene dalla ricerca, senza costruire il DOM. Esc ferma.
 async function pdfSelectedAll(g,signal){const {doc}=Pv,out=[],n=doc.pages.length,S=Pv.search;let said=Date.now();for(let i=0;i<n;i++){if(signal.aborted||Pv.doc!==doc)throw pdfError('interrotto','Copia interrotta');const el=pdfBoxOf(i);if(!g.intersectsNode(el))continue;const t=Pv.texts.get(i);out.push(t?pdfPick(t.el,g):await S.text(i,signal));if(Date.now()-said>4000){said=Date.now();announce(`Copia: pagina ${i+1} di ${n}. Esc per fermare`)}if(i%8===7)await pdfYield()}return out.filter(Boolean).join('\n')}
 // Con la copia vietata nessun testo del documento va negli appunti: né dalle pagine, né dai titoli e dai riquadri che lo ripetono, anche con una finestra aperta.

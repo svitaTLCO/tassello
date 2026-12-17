@@ -68,14 +68,21 @@ const DOVE = `const b=$('pdfScroll').getBoundingClientRect(),p=$('pdfPages').chi
 prova('2000 pagine: si apre subito e la memoria non cresce', async a => {
   const b = molte(2000); await a.eval(`window.t0=0;$('fileInput').addEventListener('change',()=>{window.t0=performance.now();const i=setInterval(()=>{if(Pv.ready){clearInterval(i);window.t1=performance.now()-window.t0}},5)},true);return 1`);
   await a.open(b, 'lungo.pdf'); await wait(60); const t = await a.eval('window.t1'); ok(t < 1000, `prima pagina dopo ${t} ms`);
-  eq(await a.eval(`$('pdfPages').children.length`), 2000);
+  eq(await a.eval(`Pv.boxes.length`), 2000); await a.until(`$('pdfPages').querySelectorAll('.pdf-page').length===2000`, 8000);
   const max = await a.eval(`let worst=[0,0];const seen=()=>{const l=[...document.querySelectorAll('#pdfPages canvas')];worst=[Math.max(worst[0],new Set(l.map(c=>c.parentNode)).size),Math.max(worst[1],l.reduce((a,c)=>a+c.width*c.height,0))]};for(let i=0;i<200;i++){pdfGoTo(i*7919%2000);await new Promise(r=>setTimeout(r,i%5?4:60));seen()}return worst`);
   ok(max[0] <= 5 && max[1] < 96e6, `tele ${max}`); await a.eval(`pdfGoTo(1001)`); await a.until(FERMA); eq(await a.eval(`[Pv.page,$('pdfPageNo').value]`), [1001, '1002']);
-  eq(await a.eval(`const c=$('pdfPages').children[1001].querySelector('canvas');return [...c.getContext('2d').getImageData(9,9,1,1).data].slice(0,3)`), [0, 0, 255]);
+  eq(await a.eval(`const c=pdfBoxOf(1001).querySelector('canvas');return [...c.getContext('2d').getImageData(9,9,1,1).data].slice(0,3)`), [0, 0, 255]);
+});
+prova('30.000 pagine: aprire, ingrandire e girare non bloccano oltre 100 ms', async a => {
+  await a.eval(`window.lt=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.lt.push(Math.round(e.duration))}).observe({entryTypes:['longtask']});return 1`);
+  await a.open(molte(30000), 'enorme.pdf'); await a.until(FERMA, 15000); await wait(400); const l = await a.eval(`window.lt.splice(0)`);
+  const z = []; for (const c of ['pdfZoom(1.5)', 'pdfZoom(.5)', 'pdfRotate(90)', 'pdfGoTo(20000)', 'pdfRotate(-90)', 'pdfZoom(1)']) z.push(Math.round(await a.eval(`const t=performance.now();${c};$('pdfScroll').offsetHeight;return performance.now()-t`)));
+  await wait(400); const m = await a.eval(`window.lt.splice(0)`); ok(Math.max(0, ...l, ...m) < 100 && Math.max(...z) < 100, `aprire: ${l} — dopo: ${m} — comandi: ${z}`);
+  ok(Math.abs(await a.eval(`Pv.page`) - 19999) <= 1, 'la vista non è più alla pagina 20000'); await a.until(`$('pdfPages').querySelectorAll('.pdf-page').length===30000`, 12000); eq(await a.eval(`window.lt.filter(x=>x>=100)`), []);
 });
 prova('30.000 pagine: anche al massimo zoom si arriva all’ultima', async a => {
   await a.open(molte(30000), 'enorme.pdf'); await a.eval(`pdfZoom(4)`); await a.eval(`runCommand('pdLast')`); await wait(150); await a.until(FERMA, 15000);
-  ok(await a.eval(`const s=$('pdfScroll'),r=$('pdfPages').lastChild.getBoundingClientRect(),b=s.getBoundingClientRect();return Pv.page===29999&&r.top<b.bottom&&r.bottom>b.top&&r.height>50&&!!$('pdfPages').lastChild.querySelector('canvas')`), 'l’ultima pagina non si raggiunge');
+  ok(await a.eval(`const s=$('pdfScroll'),r=pdfBoxOf(29999).getBoundingClientRect(),b=s.getBoundingClientRect();return Pv.page===29999&&r.top<b.bottom&&r.bottom>b.top&&r.height>50&&!!pdfBoxOf(29999).querySelector('canvas')`), 'l’ultima pagina non si raggiunge');
   const t = await a.eval(`const t=performance.now();pdfZoom(.5);const u=performance.now();pdfGoTo(15000);return [u-t,performance.now()-u]`); ok(t[0] < 700 && t[1] < 200, 'lento: ' + t);
 });
 prova('al 400% su uno schermo a doppia densità le linee restano nitide', async a => {
@@ -742,7 +749,7 @@ prova('ostile: molti pezzetti, una scritta lunghissima, decine di migliaia di pa
   const z = await a.eval(`const l=[],hold=pdfHold(300,300);for(let i=0;i<8;i++){const t=performance.now();$('pdfScroll').dispatchEvent(new WheelEvent('wheel',{ctrlKey:true,deltaY:10,clientX:700,clientY:400,cancelable:true,bubbles:true}));document.body.offsetHeight;l.push(performance.now()-t);await new Promise(r=>setTimeout(r,10))}await new Promise(r=>setTimeout(r,900));return [l.sort((a,b)=>a-b)[4],Pv.zoom<.8,$('pdfPages').style.transform]`); ok(z[0] < 30, `uno scatto costa ${Math.round(z[0])} ms`); eq(z.slice(1), [true, '']);
 });
 prova('zoom con la rotella in un documento lunghissimo: il punto sotto il puntatore resta lì', async a => {
-  await a.open(molte(3000), 'l.pdf'); await a.eval(`pdfZoom(1.7),pdfGoTo(1500)`); const r = await a.eval(`const s=$('pdfScroll'),b=s.getBoundingClientRect(),h=pdfHold(400,300),at=()=>{const e=$('pdfPages').children[h.i].getBoundingClientRect(),m=pdfView(h.i).matrix;return [e.left+m[0]*h.at[0]+m[4],e.top+m[3]*h.at[1]+m[5]]};for(let i=0;i<6;i++){s.dispatchEvent(new WheelEvent('wheel',{ctrlKey:true,deltaY:-20,clientX:b.left+400,clientY:b.top+300,cancelable:true,bubbles:true}));await new Promise(r=>setTimeout(r,16))}await new Promise(r=>setTimeout(r,500));const [x,y]=at();return [Math.abs(x-b.left-400)<3,Math.abs(y-b.top-300)<3,Pv.zoom>2]`); eq(r, [true, true, true]);
+  await a.open(molte(3000), 'l.pdf'); await a.eval(`pdfZoom(1.7),pdfGoTo(1500)`); const r = await a.eval(`const s=$('pdfScroll'),b=s.getBoundingClientRect(),h=pdfHold(400,300),at=()=>{const e=pdfBoxOf(h.i).getBoundingClientRect(),m=pdfView(h.i).matrix;return [e.left+m[0]*h.at[0]+m[4],e.top+m[3]*h.at[1]+m[5]]};for(let i=0;i<6;i++){s.dispatchEvent(new WheelEvent('wheel',{ctrlKey:true,deltaY:-20,clientX:b.left+400,clientY:b.top+300,cancelable:true,bubbles:true}));await new Promise(r=>setTimeout(r,16))}await new Promise(r=>setTimeout(r,500));const [x,y]=at();return [Math.abs(x-b.left-400)<3,Math.abs(y-b.top-300)<3,Pv.zoom>2]`); eq(r, [true, true, true]);
 });
 prova('copiare decine di migliaia di celle non ferma l’app', async a => {
   const t = await a.eval(`const top=document.createElement('div');top.innerHTML='<table>'+('<tr>'+'<td>cella </td>'.repeat(10)+'</tr>').repeat(6000)+'</table>';for(const r of top.querySelectorAll('tr'))[...r.children].forEach((c,i)=>c.col=i);const t=performance.now(),x=pdfPick(top);return [performance.now()-t,x.length,x.slice(0,12),x.endsWith('cella')]`); ok(t[0] < 600, `${Math.round(t[0])} ms`); eq(t.slice(1), [60000 * 6 - 1, 'cella\tcella\t', true]);
