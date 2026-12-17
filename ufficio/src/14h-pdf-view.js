@@ -91,7 +91,8 @@ function pdfLayout(hold){const s=$('pdfScroll'),P=$('pdfPages');if(!isPdf()||!Pv
  else if(hold){pdfPut(hold);if(mid){Pv.hold=hold;Pv.mark=pdfMark()}}$('pdfZoomInfo').innerHTML=`<span class="sr-only">Zoom </span>${Math.round(Pv.zoom*100)}%`;pdfSync();pdfSoon(Pv.ready?120:0,true)}
 const pdfSize=(t,k)=>{const r=k/t.k;Object.assign(t.c.style,{width:t.c.width*r+'px',height:t.c.height*r+'px',left:(t.x||0)*r+'px',top:(t.y||0)*r+'px'})};
 // La pagina corrente è quella che si vede di più; a parità resta quella di prima.
-function pdfSync(){const s=$('pdfScroll'),{first,last}=pdfVisible(),y=s.scrollTop,H=s.clientHeight,part=i=>{const el=pdfBoxOf(i);if(!el)return 0;const a=pdfY(el),h=el.offsetHeight;return Math.max(0,Math.min(a+h,y+H)-Math.max(a,y))/Math.max(1,Math.min(h,H))};
+const pdfSyncFresh=()=>{const s=$('pdfScroll');if(Pv.at!==s.scrollTop+' '+s.scrollLeft)pdfSync()};
+function pdfSync(){const s=$('pdfScroll'),{first,last}=pdfVisible(),y=s.scrollTop,H=s.clientHeight;Pv.at=y+' '+s.scrollLeft;const part=i=>{const el=pdfBoxOf(i);if(!el)return 0;const a=pdfY(el),h=el.offsetHeight;return Math.max(0,Math.min(a+h,y+H)-Math.max(a,y))/Math.max(1,Math.min(h,H))};
  let best=Pv.page,most=part(best)+.01;for(let i=first;i<=last;i++){const p=part(i);if(p>most){most=p;best=i}}Pv.page=best;pdfWarnShow();pdfPersistSoon();if(Pv.full&&Pv.offAt!==best){Pv.offAt=best;pdfOffNear()}for(let i=first-1;i<=last+1;i++){const t=Pv.texts.get(i);if(t){t.used=++Pv.tick;pdfTextPlace(i)}}Pv.hold=pdfCentre();Pv.mark=pdfMark();if(document.activeElement!==$('pdfPageNo'))$('pdfPageNo').value=best+1;$('pdfPageOf').textContent=`di ${Pv.doc.pages.length}${pdfLabelSay(best,' · ')}`;pdfLinkTabs();if(PDF_THUMBS.sel!==best){PDF_THUMBS.sel=best;if(!PDF_THUMBS.el.contains(document.activeElement))PDF_THUMBS.at=best;pdfListShow(PDF_THUMBS)}}
 
 // Che cosa resta da disegnare, dal più urgente: pagine in vista, loro riquadri nitidi, pagina dopo, pagina prima. Intanto si liberano le tele che non servono più.
@@ -110,7 +111,9 @@ function pdfPlan(){const s=$('pdfScroll'),dpr=devicePixelRatio||1,k=pdfPx()*dpr,
 const pdfDrop=t=>{if(t?.c){t.c.remove();t.c.width=t.c.height=0;t.c=null}};
 // Ridisegna fra ms millisecondi; mentre si scorre di continuo, comunque ogni quarto di secondo. still: aspetta che ci si fermi, come durante lo zoom.
 function pdfSoon(ms=60,still){const now=performance.now();if(still)Pv.since=now;Pv.since||=now;if(now-Pv.since>250)ms=0;clearTimeout(Pv.timer);Pv.timer=setTimeout(()=>{Pv.timer=0;Pv.since=0;if(!isPdf()||!Pv.doc)return;const j=Pv.job;if(j){const l=pdfPlan(),me=l.find(t=>t.i===j.i&&t.k===j.k&&!t.area===!j.area);if(!me||me.area&&me.area.join()!==j.area.join()||l[0].inside&&!me.inside)j.stop.abort()}pdfPump()},ms)}
-async function pdfPump(){if(Pv.pumping)return;Pv.pumping=true;try{for(let t;isPdf()&&Pv.doc&&(t=pdfPlan()[0]);){
+// Se intanto si è scorso e l'evento non è ancora arrivato, prima si aggiorna la pagina corrente: il piano parte da lì.
+// Con un ridisegno già in arrivo (si sta scorrendo, o si aspetta che ci si fermi) non si comincia un'altra pagina: ci pensa lui.
+async function pdfPump(){if(Pv.pumping)return;Pv.pumping=true;try{for(let t;isPdf()&&Pv.doc&&!Pv.timer&&(pdfSyncFresh(),t=pdfPlan()[0]);){
   // Chi legge il testo in sottofondo lascia il posto, se nessuno aspetta proprio quella pagina.
   if(t.inside&&Pv.reading&&[...Pv.wait.values()].every(p=>!p.asked))Pv.textStop.abort();await pdfPaint(t)}}finally{Pv.pumping=false}if(isPdf()&&Pv.doc){pdfThumbPump();pdfTextPump()}}
 async function pdfPaint(t){const {doc}=Pv,{i,k,w,h,area}=t,c=t.c=pdfCanvas(w,h,k),el=pdfBoxOf(i),old=Pv.shown.get(i);t.stop=new AbortController();Pv.job=t;c.setAttribute('aria-hidden','true');pdfSize(t,pdfPx());
