@@ -196,10 +196,10 @@ async function pdfInfo(doc){const info=await doc.get(doc.trailer.get('Info')),ca
 const pdfLeaves=read=>read.blocks.flatMap(b=>b.rows?b.rows.flat():[b]),pdfLeafText=b=>b.mute?'':b.kind==='field'||b.kind==='note'?b.text:b.text||b.alt||'';
 // readOf(i) dà la lettura che la vista ha già fatto, se c'è: la pagina non si legge due volte. Il testo ripiegato resta, una volta per tipo.
 function pdfSearcher(doc,{readOf=null}={}){const pages=[],word=/[\p{L}\p{N}_]/u;let kept=0;
- const load=async(i,signal)=>{const read=readOf?.(i)||await pdfRead(doc,i,{signal}),l=pdfLeaves(read).map(pdfLeafText),at=[];let n=0;for(const s of l){at.push(n);n+=s.length+1}const p={text:l.join('\n'),at,blind:read.scan||read.unreadable,folds:[]};if(kept+n<5e7){kept+=n;pages[i]=p}return p},
+ const load=async(i,signal)=>make(i,readOf?.(i)||await pdfRead(doc,i,{signal})),make=(i,read)=>{const l=pdfLeaves(read).map(pdfLeafText),at=[];let n=0;for(const s of l){at.push(n);n+=s.length+1}const p={text:l.join('\n'),at,blind:read.scan||read.unreadable,folds:[]};if(kept+n<5e7){kept+=n;pages[i]=p}return p},
   fold=(p,i,match)=>{const k=+match,o=p.folds||=[];if(o[k])return o[k];const f=pdfFold(p.text,match);if(pages[i]===p&&kept+f.text.length<5e7){kept+=f.text.length;o[k]=f}return f};
  // onPage(pagina,risultati) arriva man mano, cominciando dalla pagina from. I risultati finali sono nell'ordine del documento.
- return {pages,async text(i,signal){return (pages[i]||await load(i,signal)).text},async find(words,{match=false,whole=false,signal=null,from=0,onPage}={}){const q=pdfFold(words.trim().replace(/\s+/g,' '),match).text,by=[],n=doc.pages.length;let total=0,blind=0,more=false;if(!q)return {hits:[],blind,more};
+ return {pages,keep(i,read){if(!pages[i])make(i,read)},async text(i,signal){return (pages[i]||await load(i,signal)).text},async find(words,{match=false,whole=false,signal=null,from=0,onPage}={}){const q=pdfFold(words.trim().replace(/\s+/g,' '),match).text,by=[],n=doc.pages.length;let total=0,blind=0,more=false;if(!q)return {hits:[],blind,more};
   const halt=()=>{if(signal?.aborted)throw pdfError('interrotto','Ricerca interrotta')};
   for(let k=0;k<n&&!more;k++){const i=(from+k)%n,p=pages[i]||await load(i,signal);halt();if(p.blind)blind++;const {text,odd}=fold(p,i,match),hits=[];let leaf=0;
    for(let a=text.indexOf(q),turn=0;a>=0;a=text.indexOf(q,a)){const b=a+q.length;if(!(++turn&1023)){const w=doc.pause();if(w){await w;halt()}}

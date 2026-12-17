@@ -165,11 +165,11 @@ prova('tutte le pagine arrivano allo screen reader, senza spostare focus e selez
   eq(await a.eval(`[...$('pdfPages').children].slice(0,3).map(e=>[e.getAttribute('role'),e.getAttribute('aria-label')])`), [1, 2, 3].map(n => ['group', `Pagina ${n} di 60`])); const { nodes } = await a.send('Accessibility.getFullAXTree'), t = nodes.filter(n => !n.ignored).map(n => n.name?.value || '').join('\n'); for (const n of [1, 30, 60]) ok(t.includes(`Parola${n} `), `la pagina ${n} non arriva allo screen reader`);
 });
 prova('documento lungo: oltre il limite c’è un pulsante nelle pagine vicine e al confine', async a => {
-  const l = Array.from({ length: 260 }, (_, i) => ({ s: riga(40, 250, `Parola${i + 1} della pagina`) })); await a.open(makePdf(pages(l)), 'lungo.pdf'); await a.until(`Pv.texts.size>=200&&!Pv.reading`, 25000); ok(await a.eval(`Pv.texts.size<=203`), 'troppe pagine tenute'); ok(await a.eval(`!!$('pdfPages').children[200].querySelector('.pdf-load')`), 'al confine manca');
+  const l = Array.from({ length: 260 }, (_, i) => ({ s: riga(40, 250, `Parola${i + 1} della pagina`) })); await a.open(makePdf(pages(l)), 'lungo.pdf'); await a.until(`Pv.full&&!Pv.reading`, 15000); ok(await a.eval(`Pv.texts.size<=63`), 'troppe pagine tenute'); ok(await a.eval(`!!$('pdfPages').children[Math.max(...Pv.texts.keys())+1].querySelector('.pdf-load')`), 'al confine manca');
   await a.eval(`pdfGoTo(240);return 1`); await wait(400); eq(await a.eval(`$('pdfPages').children[250].querySelector('button').textContent`), 'Carica il testo della pagina 251'); eq(await a.eval(`$('pdfPages').children[250].querySelector('button').tabIndex`), -1);
   await a.eval(`const b=$('pdfPages').children[250].querySelector('button');b.focus({preventScroll:true});b.click();return 1`); await a.until(`$('pdfPages').children[250].textContent.includes('Parola251')`); eq(await a.eval(QUI), 'Pagina 251 di 260'); ok(await a.eval(`!$('pdfPages').children[250].querySelector('button')`));
   // Andando in giro non si accumulano pagine, e quelle tolte ritrovano il pulsante.
-  for (let p = 255; p > 204; p -= 5) { await a.eval(`pdfGoTo(arg)`, p); await a.until(TESTO, 8000, p); } ok(await a.eval(`Pv.texts.size<=206`), 'troppe pagine tenute'); ok(await a.eval(`const l=[...$('pdfPages').children],has=i=>!!l[i]?.querySelector('.pdf-text');return l.every((e,i)=>e.querySelector('.pdf-text,button')||Math.abs(i-Pv.page)>25&&has(i-1)===has(i)&&has(i+1)===has(i))`), 'una pagina vicina o di confine senza testo e senza pulsante');
+  for (let p = 255; p > 204; p -= 5) { await a.eval(`pdfGoTo(arg)`, p); await a.until(TESTO, 8000, p); } ok(await a.eval(`Pv.texts.size<=66`), 'troppe pagine tenute'); ok(await a.eval(`const l=[...$('pdfPages').children],has=i=>!!l[i]?.querySelector('.pdf-text');return l.every((e,i)=>e.querySelector('.pdf-text,button')||Math.abs(i-Pv.page)>25&&has(i-1)===has(i)&&has(i+1)===has(i))`), 'una pagina vicina o di confine senza testo e senza pulsante');
 });
 prova('con axe-core nessun difetto A o AA, con tutti i temi', async a => {
   const { AXE } = process.env, fs = await import('node:fs'); if (!AXE || !fs.existsSync(AXE)) { console.log('  axe-core: SALTATA, si indica con AXE=percorso di axe.min.js'); return; } await a.send('Runtime.evaluate', { expression: fs.readFileSync(AXE, 'utf8') });
@@ -346,6 +346,12 @@ prova('pagine senza testo caricato: pulsanti solo vicino alla vista, non uno per
   await a.open(fitte(600, 4), 'f.pdf'); await a.until('Pv.full&&!Pv.reading', 15000); await a.eval(`pdfGoTo(450);return 1`); await wait(400);
   const r = await a.eval(`const l=document.querySelectorAll('.pdf-load'),near=[...Array(20)].map((_,k)=>Pv.page-25+k).filter(i=>i>=0&&!Pv.texts.has(i));return [l.length,near.length,near.every(i=>pdfBoxOf(i).querySelector('.pdf-load'))]`);
   ok(r[0] <= 120, 'pulsanti: ' + r[0]); ok(r[1] > 0 && r[2], 'vicino alla vista mancano: ' + JSON.stringify(r));
+});
+prova('documento di molto testo: nel DOM solo una parte, i fatti di tutte le pagine, Trova senza blocchi', async a => {
+  await a.open(fitte(150, 40), 'f.pdf'); await a.until(`!Pv.reading&&Pv.facts.filter(Boolean).length===150`, 18000).catch(() => {});
+  const r = await a.eval(`return [Pv.facts.filter(Boolean).length,Pv.texts.size,Pv.chars]`); eq(r[0], 150, 'i fatti non arrivano a tutte le pagine'); ok(r[2] <= 4.2e5, 'troppo testo nel DOM: ' + r[2]);
+  await a.eval(`window.lt=[];new PerformanceObserver(l=>{for(const e of l.getEntries())window.lt.push(Math.round(e.duration))}).observe({entryTypes:['longtask']});return 1`);
+  for (const c of ['openFind()', 'closeFind(false)', 'openFind()', 'closeFind(true)']) { await a.eval(c + ';return 1'); await wait(250); } const lt = await a.eval(`window.lt`); ok(lt.every(x => x < 100), 'blocchi: ' + lt.join('+'));
 });
 const posta = () => { const o = pages([{ t: 'Contatti', s: riga(40, 250, 'Sito posta telefono') }]), a = (n, box, s) => { o[n] = `<</Type/Annot/Subtype/Link/Rect[${box}]${s}>>`; };
   a(60, '40 247 70 261', '/A<</S/URI/URI(https://esempio.it/)>>'); a(61, '72 247 110 261', '/A<</S/URI/URI(mailto:noi@esempio.it)>>'); a(62, '112 247 170 261', '/A<</S/URI/URI(tel:+390612345)>>'); o[20] = o[20].replace('/Parent', '/Annots[60 0 R 61 0 R 62 0 R]/Parent'); return makePdf(o); };
@@ -614,7 +620,7 @@ prova('i suggerimenti di pagina prima e dopo dicono la scorciatoia vera', async 
   eq(await a.eval(`['pdPrev','pdNext'].map(k=>/Alt\\+Pg(Su|Giù)/.test(document.querySelector('#pdfBar [data-action='+k+']').dataset.tip))`), [true, true]);
 });
 prova('Esc mentre si prepara la panoramica dice che si ferma la lettura, non la ricerca', async a => {
-  await a.open(fitte(120), 'f.pdf'); await a.until('Pv.ready'); await a.said(); await a.eval(`runCommand('pdOverview');return 1`); await wait(150); await a.key('Escape');
+  await a.open(fitte(200, 400, true), 'f.pdf'); await a.eval(`runCommand('pdOverview');return 1`); await wait(100); ok(await a.eval(`!!Pv.task`), 'la panoramica è già pronta: serve un documento più pesante'); await a.said(); await a.key('Escape');
   const d = (await a.said(300)).join(' '); ok(/Lettura.*interrotta/.test(d) && !/Ricerca/.test(d), d);
 });
 prova('Ctrl e + o − sulle pagine ingrandiscono il PDF, Ctrl+0 lo rimette al 100%', async a => {
@@ -694,8 +700,8 @@ prova('numero di pagina sbagliato: il campo lo dice; si accetta anche 1.234', as
   await a.key('Ctrl+g'); await a.eval(`$('pdfPageNo').value='7';$('pdfScroll').focus();return 1`); ok((await a.said(400)).some(t => /pagina 1234/i.test(t.replace('.', ''))), 'uscendo senza Invio non dice che la pagina è rimasta quella');
 });
 prova('«Carica il testo» prende anche le pagine dopo e non toglie quelle appena lette', async a => {
-  const l = Array.from({ length: 420 }, (_, i) => ({ s: riga(40, 250, `Parola${i + 1} della pagina`) })); await a.open(makePdf(pages(l)), 'lungo.pdf'); await a.until(`Pv.texts.size>=200&&!Pv.reading`, 25000); await a.eval(`pdfGoTo(290);return 1`); await wait(400);
-  await a.eval(`const b=$('pdfPages').children[300].querySelector('button');b.focus({preventScroll:true});b.click();return 1`); await a.until(`Pv.texts.has(349)`, 20000); eq(await a.eval(`[Pv.texts.has(300),Pv.texts.has(325),Pv.texts.size<=206]`), [true, true, true]); ok((await a.said(500)).some(t => /350/.test(t)), 'non dice fin dove è arrivato');
+  const l = Array.from({ length: 420 }, (_, i) => ({ s: riga(40, 250, `Parola${i + 1} della pagina`) })); await a.open(makePdf(pages(l)), 'lungo.pdf'); await a.until(`Pv.full&&!Pv.reading`, 15000); await a.eval(`pdfGoTo(290);return 1`); await wait(400);
+  await a.eval(`const b=$('pdfPages').children[300].querySelector('button');b.focus({preventScroll:true});b.click();return 1`); await a.until(`Pv.texts.has(349)`, 20000); eq(await a.eval(`[Pv.texts.has(300),Pv.texts.has(325),Pv.texts.size<=66]`), [true, true, true]); ok((await a.said(500)).some(t => /350/.test(t)), 'non dice fin dove è arrivato');
 });
 prova('le informazioni sull’accessibilità parlano anche del PDF', async a => { await a.eval(`runCommand('help');return 1`); await a.until(`!$('modalbg').hidden`); ok(await a.eval(`/In PDF /.test($('dlgBody').textContent)&&/F7/.test($('dlgBody').textContent)`)); });
 prova('su Mac i suggerimenti mostrano Cmd, e le scorciatoie per cambiare app valgono con tutti e due i tasti', async a => {
@@ -706,8 +712,8 @@ const fitte = (n, per = 60, pezzi = false) => { const testo = k => 'BT /F 8 Tf '
 const LETTO = `!Pv.reading&&!Pv.pumping&&!Pv.timer&&(Pv.full||Pv.texts.size===Pv.doc.pages.length)`;
 prova('con molto testo caricato lo zoom resta svelto e le pagine non hanno scatti nascosti', async a => {
   await a.open(fitte(150), 'prosa.pdf'); await a.until(LETTO, 30000);
-  const t = await a.eval(`const l=[];for(let i=0;i<9;i++){const t=performance.now();pdfZoom(i%2?1:1.1);document.body.offsetHeight;getComputedStyle(Pv.texts.get(149).bits[0].span).color;l.push(performance.now()-t);await new Promise(r=>setTimeout(r,30))}return l.sort((a,b)=>a-b)[4]`); ok(t < 25, `uno scatto di zoom costa ${Math.round(t)} ms`);
-  eq(await a.eval(`getComputedStyle($('pdfPages').firstChild).contentVisibility`), 'visible');
+  const t = await a.eval(`const l=[];for(let i=0;i<9;i++){const t=performance.now();pdfZoom(i%2?1:1.1);document.body.offsetHeight;getComputedStyle(Pv.texts.get(Math.max(...Pv.texts.keys())).bits[0].span).color;l.push(performance.now()-t);await new Promise(r=>setTimeout(r,30))}return l.sort((a,b)=>a-b)[4]`); ok(t < 25, `uno scatto di zoom costa ${Math.round(t)} ms`);
+  eq(await a.eval(`getComputedStyle($('pdfPages').firstChild).contentVisibility`), 'auto');
 });
 prova('mentre si legge il resto del documento si disegna subito la pagina su cui si salta', async a => {
   await a.open(fitte(500, 60, true), 'fitto.pdf'); await wait(100); ok(await a.eval(`Pv.texts.size<150`), 'già letto tutto: la prova non prova niente');
