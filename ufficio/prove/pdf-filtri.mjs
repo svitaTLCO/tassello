@@ -64,7 +64,9 @@ const finto = () => { const Vero = globalThis.DecompressionStream; globalThis.De
 test('Brotli dove il browser lo sa decomprimere, anche con predittore', async () => {
   const torna = finto(); try { const r = await decode(zlib.brotliCompressSync(Buffer.from(testo, 'latin1')), '/Filter/BrotliDecode'); eq(latin(r.bytes) === testo, true); eq(r.warnings, []);
     const righe = Buffer.from([2, 1, 1, 1, 2, 0, 0, 0]), p = await decode(zlib.brotliCompressSync(righe), '/Filter/BrotliDecode/DecodeParms<</Predictor 12/Columns 3>>'); eq([...p.bytes], [1, 1, 1, 1, 1, 1]);
-    const t = await decode(zlib.brotliCompressSync(Buffer.alloc(5000, 65)), '/Filter/BrotliDecode', { ...PDF_LIMITS, stream: 1000 }); eq(t.bytes.length, 1000); eq(t.warnings, ['flusso-troppo-grande']); } finally { torna(); }
+    const t = await decode(zlib.brotliCompressSync(Buffer.alloc(5000, 65)), '/Filter/BrotliDecode', { ...PDF_LIMITS, stream: 1000 }); eq(t.bytes.length, 1000); eq(t.warnings, ['flusso-troppo-grande']);
+    // Un flusso minuscolo che si gonfia a dismisura si ferma presto, come Flate (al massimo circa 1.100 volte, più un mega).
+    const z = zlib.brotliCompressSync(Buffer.alloc(64e6)), b = await decode(z, '/Filter/BrotliDecode'); ok(z.length < 2000 && b.bytes.length <= z.length * 1100 + (1 << 20), `${z.length} → ${b.bytes.length}`); eq(b.warnings, ['flusso-troppo-grande']); } finally { torna(); }
 });
 test('Brotli dove il browser non lo sa fare: avviso, niente errore', async () => { const r = await decode(zlib.brotliCompressSync(Buffer.from('abc')), '/Filter/BrotliDecode'); eq(r.bytes.length, 0); eq(r.warnings, ['filtro-sconosciuto']); });
 

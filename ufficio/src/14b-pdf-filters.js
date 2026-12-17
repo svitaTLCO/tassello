@@ -28,7 +28,8 @@ async function pdfDecode(stream,warn,{limits=PDF_LIMITS,pause=()=>{}}={}){const 
   if((f==='FlateDecode'||f==='LZWDecode'||f==='BrotliDecode')&&num('Predictor',1)>1)bytes=await pdfPredictor(bytes,{Predictor:num('Predictor',1),Colors:num('Colors',1),BitsPerComponent:num('BitsPerComponent',8),Columns:num('Columns',1)},pause);spent+=bytes.length}
  return {bytes,image:null,spent}}
 // Brotli (BrotliDecode, PDF 2.0): lo decomprime il browser dove sa farlo; dove non sa, null.
-async function pdfBrotli(bytes,warn,limit){let ds;try{ds=new DecompressionStream('brotli')}catch(e){return null}const parts=[];let n=0,full=false;
+// Brotli può gonfiare pochi byte fino a centinaia di mega: il tetto segue l'ingresso, come per Flate (al massimo circa 1.100 volte).
+async function pdfBrotli(bytes,warn,limit){let ds;try{ds=new DecompressionStream('brotli')}catch(e){return null}const parts=[];let n=0,full=false;limit=Math.min(limit,bytes.length*1100+(1<<20));
  try{const w=ds.writable.getWriter(),r=ds.readable.getReader();w.write(bytes).catch(()=>{});w.close().catch(()=>{});for(;;){const {done,value}=await r.read();if(done)break;full=n+value.length>limit;const v=full?value.subarray(0,limit-n):value;parts.push(v);n+=v.length;if(full){r.cancel().catch(()=>{});break}}}catch(e){warn('flusso-troncato')}
  if(full)warn('flusso-troppo-grande');return parts.length===1?parts[0]:pdfCat(...parts)}
 // Prima il browser; se si ferma (dati troncati, checksum errato, byte in coda) riprova il decompressore nostro, che tiene il buono.

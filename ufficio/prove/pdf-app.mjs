@@ -281,6 +281,26 @@ prova('numero di pagina sbagliato: l’errore resta scritto vicino al campo e ci
   ok(/stampato sulla pagina, per esempio i$/.test(e[0]) && /1 a 5/.test(e[0]), e[0]); ok(e[1], 'non si vede'); ok(!/none\|/.test(e[2]) || /rgb\((1[5-9]\d|2\d\d), \d{1,2}, /.test(e[2]), 'il campo non cambia: ' + e[2]);
   await a.eval(`$('pdfPageNo').value='2';return 1`); await a.key('Enter'); eq(await a.eval(`$('pdfPageErr').textContent`), '');
 });
+prova('avvisi: arrivando su una pagina con avvisi lo si sente, e un file riparato lo dice all’apertura', async a => {
+  await a.open(makePdf(pages([{}, { s: '/Manca Do' }, {}])), 'av.pdf'); await a.until('Pv.ready'); await a.eval(`$('pdfScroll').focus();return 1`); await a.said();
+  await a.key('Alt+PageDown'); await a.until('Pv.page===1'); await wait(600); ok((await a.said(400)).some(t => /1 avviso in questa pagina/.test(t)), 'l’avviso non si sente');
+  await a.key('Alt+PageDown'); await a.until('Pv.page===2'); await wait(400); await a.said(); await a.key('Alt+PageUp'); await a.until('Pv.page===1'); await wait(600); ok((await a.said(400)).some(t => /avviso/.test(t)), 'tornando non si sente');
+  const rotto = Buffer.from(makePdf(pages([{}]))).toString('latin1').replace(/startxref\s+\d+/, 'startxref 999999'); await a.said(); await a.open(Buffer.from(rotto, 'latin1'), 'rotto.pdf'); await a.until('Pv.ready');
+  ok((await a.said(600)).some(t => /riparato/.test(t)), 'il file riparato non si dice');
+});
+prova('segnalibri e miniature: la voce attiva si vede bene anche col tema scuro e con i colori forzati', async a => {
+  await a.open(libro(), 'libro.pdf'); await a.until(TESTO, 8000, 0); await a.eval(`$('pdSidePaneTes').click();return 1`); await a.until(`!$('pdSidePane').hidden`); await a.eval(`$('pdfMarks').focus();return 1`); await a.key('ArrowDown');
+  const stile = `const e=document.querySelector('#pdfMarks .lb-item.active'),c=getComputedStyle(e);return [c.outlineStyle,parseFloat(c.outlineWidth)>=2,e.getAttribute('aria-selected')]`;
+  eq(await a.eval(stile), ['solid', true, 'true']); await a.eval(`document.documentElement.dataset.theme='dark';return 1`); eq(await a.eval(stile), ['solid', true, 'true']);
+  await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] }); eq(await a.eval(stile), ['solid', true, 'true']);
+  const tabs = await a.eval(`return [...document.querySelectorAll('.pdf-tabs [role=tab]')].map(t=>{const c=getComputedStyle(t);return c.outlineStyle+' '+c.borderTopWidth+' '+c.textDecorationLine})`); ok(tabs[0] !== tabs[1], 'le linguette si confondono: ' + tabs.join(' | '));
+  await a.send('Emulation.setEmulatedMedia', { features: [] });
+});
+prova('anello del fuoco nel testo: almeno 2 punti sullo schermo, anche dopo aver cambiato lo zoom', async a => {
+  await a.open(libro(), 'libro.pdf'); await a.until(TESTO, 8000, 0); await a.eval(`$('pdfScroll').focus();return 1`); await a.key('Alt+Maiusc+PageDown'); await a.until(`document.querySelector('.pdf-ring')`);
+  const spessore = `const r=document.querySelector('.pdf-ring');if(!r)return 0;const s=r.getBoundingClientRect().width/r.offsetWidth,c=getComputedStyle(r),m=c.boxShadow.match(/0px 0px 0px ([\\d.]+)px/),b=c.borderTopStyle==='solid'?parseFloat(c.borderTopWidth):0;return Math.max(m?+m[1]:0,b)*s`;
+  ok(await a.eval(spessore) >= 1.95, 'al 100%: ' + await a.eval(spessore)); for (let i = 0; i < 4; i++) await a.key('-'); await wait(400); await a.until(`document.querySelector('.pdf-ring')`); const t = await a.eval(spessore); ok(t >= 1.95, 'dopo lo zoom: ' + t);
+});
 const posta = () => { const o = pages([{ t: 'Contatti', s: riga(40, 250, 'Sito posta telefono') }]), a = (n, box, s) => { o[n] = `<</Type/Annot/Subtype/Link/Rect[${box}]${s}>>`; };
   a(60, '40 247 70 261', '/A<</S/URI/URI(https://esempio.it/)>>'); a(61, '72 247 110 261', '/A<</S/URI/URI(mailto:noi@esempio.it)>>'); a(62, '112 247 170 261', '/A<</S/URI/URI(tel:+390612345)>>'); o[20] = o[20].replace('/Parent', '/Annots[60 0 R 61 0 R 62 0 R]/Parent'); return makePdf(o); };
 prova('link esterni: la conferma parte da Annulla, la posta ha la sua finestra, il telefono no', async a => {

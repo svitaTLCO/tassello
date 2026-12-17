@@ -583,7 +583,8 @@ html:not([data-mode=word]) .w-only,html:is([data-mode=impagina],[data-mode=pdf])
 .lb-item{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:var(--r-sm);font-size:13px;line-height:1.3;cursor:pointer;border:1px solid transparent}
 .lb-item:hover{background:var(--hover)}
 .lb-item[aria-selected=true]{background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent)}
-.lb:focus-visible .lb-item.active{box-shadow:inset 3px 0 0 var(--accent)}
+.lb:focus-visible .lb-item.active{box-shadow:inset 3px 0 0 var(--accent);outline:2px solid var(--focus);outline-offset:-2px}
+@media (forced-colors:active){.lb:focus-visible .lb-item.active{outline:2px solid Highlight}.pdf-tabs [aria-selected=true]{outline:2px solid Highlight;outline-offset:-2px;text-decoration:underline}}
 .lb-item .ico{width:16px;height:16px;color:var(--text-3)}.lb-item[aria-selected=true] .ico{color:inherit}
 .lb-item .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lb-item .d{display:block;font-size:11.5px;color:var(--text-3);white-space:normal;overflow-wrap:anywhere}.lb-item[aria-selected=true] .d{color:inherit}
@@ -664,7 +665,8 @@ html[data-contrast=high][data-theme=dark][data-mode=pdf]{--accent-text:#e0c8ff;-
 .pdf-text,.pdf-text *{position:absolute;left:0;top:0;margin:0;padding:0;border:0;width:0;height:0;font:10px/10px sans-serif;letter-spacing:0;white-space:pre;text-decoration:none;text-transform:none;text-indent:0;color:transparent;list-style:none;display:block}
 .pdf-text{--pz:1;transform-origin:0 0;cursor:text}.pdf-text :is(abbr,span){position:static;display:inline}.pdf-text .say.at{clip-path:none;pointer-events:none}.pdf-text .b{display:inline-block;vertical-align:top;transform-origin:0 0;direction:ltr}.pdf-text ::selection{background:rgba(0,80,230,.5);color:transparent}html[data-contrast=high] .pdf-text ::selection{background:rgba(0,70,220,.6)}.pdf-text .say{width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.pdf-text :focus{outline:0}.pdf-print{display:none}@media print{html[data-mode=pdf] #app,html[data-mode=pdf] .msg,html[data-mode=pdf] .tip{display:none!important}html[data-mode=pdf] .pdf-print{display:block!important}.pdf-pp{overflow:hidden;break-after:page;break-inside:avoid}.pdf-pp:last-child{break-after:auto}.pdf-pp img{display:block;width:100%;height:100%}}
 .pdf-warn{border:1px solid var(--warn,#b45309);color:inherit;background:transparent;cursor:pointer}#pdfWarn[hidden]{display:none!important}
-.pdf-text .pdf-ring{border:solid #1d4ed8;border-width:calc(2px/var(--k));outline:calc(1.5px/var(--k)) solid #fff;pointer-events:none}.pdf-text .pdf-caret{transform-origin:0 0;background:#c2185b;outline:calc(1px/var(--k)) solid #fff;pointer-events:none}
+/* L'anello si fa con le ombre: i bordi sotto il punto si arrotondano. --k è la scala vera dello strato e segue lo zoom. */
+.pdf-text .pdf-ring{box-shadow:inset 0 0 0 calc(2.5px/var(--k)) #1d4ed8,0 0 0 calc(1.5px/var(--k)) #fff;pointer-events:none}@media (forced-colors:active){.pdf-text .pdf-ring{box-shadow:none;outline:calc(2.5px/var(--k)) solid Highlight}}.pdf-text .pdf-caret{transform-origin:0 0;background:#c2185b;outline:calc(1px/var(--k)) solid #fff;pointer-events:none}
 @media (forced-colors:active){.pdf-text,.pdf-text *{forced-color-adjust:none}.pdf-text ::selection{background:color-mix(in srgb,Highlight 50%,transparent)}}
 .pdf-load{position:absolute;left:8px;top:8px;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}.pdf-load:focus{width:auto;height:auto;padding:6px 10px;clip-path:none}
 .pdf-side{background:var(--surface)}.pdf-tabs{display:flex;gap:4px;flex:1}.pdf-tabs [aria-selected=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
