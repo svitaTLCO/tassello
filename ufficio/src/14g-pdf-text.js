@@ -184,6 +184,14 @@ function pdfFold(s,match){const odd=[];let out=s,grow=0;if(/[^\t\n -~]/.test(s))
 // Dalla posizione nella forma ridotta a quella vera; end: la fine di un risultato.
 function pdfUnfold(odd,p,end){let a=0,b=odd.length;while(a<b){const m=(a+b)>>1;if(end?odd[m][0]<p:odd[m][0]<=p)a=m+1;else b=m}if(!a)return p;const [f,t,x,y]=odd[a-1];return p<t?end?y:x:p===t&&end?y:y+p-t}
 // Le parti di una pagina in cui si cerca, nello stesso ordine in cui lo strato di testo le mette nella pagina.
+// Le proprietà del documento. Le scritte sono testo semplice e brevi; le date si leggono solo se hanno senso.
+const pdfDate=s=>{const m=/^\s*(?:D:)?(\d{4})(\d\d)?(\d\d)?(\d\d)?(\d\d)?(\d\d)?\s*([Zz]|[+-]\d\d(?:'?\d\d)?)?/.exec(s);if(!m)return null;const [y,mo=1,d=1,h=0,mi=0,se=0]=m.slice(1,7).map(v=>v===undefined?undefined:+v);if(y<1000||mo<1||mo>12||d<1||d>31||h>23||mi>59||se>59)return null;
+ const t=m[7],q=t&&!/z/i.test(t)&&/([+-])(\d\d)'?(\d\d)?/.exec(t),z=q?(q[1]==='-'?-1:1)*(+q[2]*60+(+q[3]||0)):0,ms=Date.UTC(y,mo-1,d,h,mi,se)-z*6e4,o=new Date(ms);return o.getUTCDate()===new Date(Date.UTC(y,mo-1,d)).getUTCDate()||z?o:null};
+async function pdfInfo(doc){const info=await doc.get(doc.trailer.get('Info')),cat=await doc.get(doc.trailer.get('Root')),str=async k=>{const v=await doc.key(info,k);return v instanceof PdfStr?pdfClean(pdfSay(v,400)):''},date=async k=>{const s=await str(k);return s?{text:s,when:pdfDate(s)}:null};
+ let version=String.fromCharCode(...doc.data.subarray(5,8));if(!/^\d\.\d$/.test(version))version='';const v=(await doc.key(cat,'Version'))?.name;if(/^\d\.\d$/.test(v||'')&&v>version)version=v;
+ const mark=await doc.key(cat,'MarkInfo'),form=await doc.key(cat,'AcroForm'),flags=await doc.key(form,'SigFlags');
+ return {title:await str('Title'),author:await str('Author'),subject:await str('Subject'),keywords:await str('Keywords'),creator:await str('Creator'),producer:await str('Producer'),created:await date('CreationDate'),modified:await date('ModDate'),version,pages:doc.pages.length,
+  tagged:await doc.key(mark,'Marked')===true||!!await doc.key(cat,'StructTreeRoot'),signed:Number.isInteger(flags)&&!!(flags&1),encrypted:!!doc.encrypted,may:doc.may||null}}
 const pdfLeaves=read=>read.blocks.flatMap(b=>b.rows?b.rows.flat():[b]),pdfLeafText=b=>b.mute?'':b.kind==='field'||b.kind==='note'?b.text:b.text||b.alt||'';
 function pdfSearcher(doc){const pages=[],word=/[\p{L}\p{N}_]/u;let kept=0;
  const load=async(i,signal)=>{const read=await pdfRead(doc,i,{signal}),l=pdfLeaves(read).map(pdfLeafText),at=[];let n=0;for(const s of l){at.push(n);n+=s.length+1}const p={text:l.join('\n'),at,blind:read.scan||read.unreadable};if(kept+n<5e7){kept+=n;pages[i]=p}return p};

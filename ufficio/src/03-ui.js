@@ -78,7 +78,8 @@ function modal(title,body,fields=[],actionLabel='Conferma',opts={}){return new P
  const finish=v=>{opts.onClose?.();bg.hidden=true;bg.onkeydown=null;bg.onmousedown=null;pane.innerHTML='';if(opts.restore!==false)refocus(prev);resolve(v)};
  if($('cancelDlg'))$('cancelDlg').onclick=()=>finish(null);
  (opts.buttons||[]).forEach((b,i)=>{$('dlgBtn'+i).onclick=()=>b.run(values(),pane,finish)});
- $('dialogForm').onsubmit=e=>{e.preventDefault();const v=values(),bad=opts.validate?.(v)||limits(v);
+ // validate può essere asincrona: intanto il pulsante non risponde, e se la finestra si chiude il risultato si butta.
+ $('dialogForm').onsubmit=async e=>{e.preventDefault();const v=values(),ok=$('okDlg');if(ok.dataset.busy)return;ok.dataset.busy=1;ok.setAttribute('aria-disabled','true');let bad;try{bad=await opts.validate?.(v)||limits(v)}finally{if(ok.isConnected){delete ok.dataset.busy;ok.removeAttribute('aria-disabled')}}if(!ok.isConnected)return;
   if(bad){const err=typeof bad==='string'?{msg:bad}:{...bad};if(err.field===undefined&&fields.length===1)err.field=fields[0].id;showErr(err);return}finish(v)};
  $('dialogForm').addEventListener('input',e=>{if(e.target.getAttribute?.('aria-invalid'))clearErr()});
  $('dialogForm').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='SELECT'){e.preventDefault();e.stopPropagation();$('dialogForm').requestSubmit()}});

@@ -278,7 +278,7 @@ PdfDoc.prototype.setup=async function(){const ref=this.trailer.get('Encrypt'),e=
  const pw=this.password||'',one=f=>{const l=Array.from(pw,f);return l.some(v=>v>255)?[]:[Uint8Array.from(l)]},forms=R>=5?[new TextEncoder().encode(pw.normalize('NFKC')).slice(0,127)]:[...one(c=>{const k=PDF_DOC_HI.indexOf(c),l=PDF_DOC_LO.indexOf(c);return k>=0?128+k:l>=0?24+l:c.charCodeAt(0)}),...one(c=>c.charCodeAt(0)),new TextEncoder().encode(pw)],none=new Uint8Array(0);let key=null,full=false;
  for(const p of forms){key=R>=5?await fresh(p,U,none,UE):user(p);if(key)break}
  for(const p of forms){const k=R>=5?await fresh(p,O,U.slice(0,48),OE):owner(p);if(k){key=k;full=true;break}}
- if(!key)throw pw?pdfError('password-sbagliata','La password non è giusta'):pdfError('password','Il PDF chiede una password');
+ this.password='';if(!key)throw pw?pdfError('password-sbagliata','La password non è giusta'):pdfError('password','Il PDF chiede una password');
  // Dalla revisione 5 i permessi sono ripetuti in forma cifrata: se non coincidono valgono quelli.
  let may=P;if(R>=5&&val.Perms?.bytes?.length>=16){const q=await pdfAes(key,new Uint8Array(16),val.Perms.bytes.slice(0,16));if(pdfLatin(q,9,12)==='adb')may=q[0]|q[1]<<8|q[2]<<16|q[3]<<24}
  this.encrypted=true;this.may={print:full||!!(may&4),copy:full||!!(may&16),edit:full||!!(may&8)};this.crypt=new PdfCrypt(this,key,{stmF,strF,methods,meta,skip:ref instanceof PdfRef?ref.num:-1});this.cache.clear();this.ready=new Map();this.packs.clear()};

@@ -2,6 +2,7 @@
 // NOME=parte-del-nome esegue solo le prove che lo contengono. Senza Chrome le prove si saltano, e lo si dice.
 import { test, eq, ok, run, makePdf, onePage, bytes } from './pdf-base.mjs';
 import { deflateSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 import { chrome, ufficio, wait } from './chrome.mjs';
 if (!chrome) { console.log('App PDF in Chrome: SALTATA, Chrome non trovato (si può indicare con CHROME=percorso)'); process.exit(0); }
 const U = await ufficio();
@@ -137,7 +138,7 @@ prova('descrizione della pagina: con tag, senza tag, immagine, vuota, con avvisi
   const t = pages([{ t: '', s: `/H1 <</MCID 0>> BDC ${riga(40, 300, 'Capitolo')} EMC /P <</MCID 1>> BDC ${riga(40, 250, 'Testo')} EMC` }]); t[1] = '<</Type/Catalog/Pages 2 0 R/StructTreeRoot 50 0 R>>'; t[50] = '<</K[<</S/H1/Pg 20 0 R/K 0>><</S/P/Pg 20 0 R/K 1>>]>>'; await a.open(makePdf(t), 'con.pdf'); eq(await say(), 'Pagina 1 di 1. Un titolo e un paragrafo. Ordine di lettura indicato dal documento.');
   await a.open(immagine(), 'foto.pdf'); eq(await say(), 'Pagina 1 di 1. La pagina è un’immagine: non c’è testo da leggere.'); ok(await a.eval(`$('pdfPages').textContent.includes('La pagina è un’immagine')`), 'lo screen reader trova un vuoto');
   await a.open(molte(1), 'vuota.pdf'); eq(await say(), 'Pagina 1 di 1. La pagina non contiene testo.');
-  await a.open(makePdf(pages([{ s: '/Manca Do /X sh' }])), 'rotta.pdf'); ok(/^Pagina 1 di 1\. Un paragrafo\. .*Avvisi: qualche parte è danneggiata o non prevista\.$/.test(await say().then(s => (globalThis.ultimo = s))), globalThis.ultimo);
+  await a.open(makePdf(pages([{ s: '/Manca Do /X sh' }])), 'rotta.pdf'); ok(/^Pagina 1 di 1\. Un paragrafo\. .*Avvisi: Manca una parte della pagina, come un’immagine o un tipo di carattere\.$/.test(await say().then(s => (globalThis.ultimo = s))), globalThis.ultimo);
 });
 prova('titolo dopo e titolo prima, anche in pagine non ancora lette', async a => {
   const l = Array.from({ length: 30 }, (_, i) => ({ t: i === 24 ? 'Lontano' : '', s: Array.from({ length: 12 }, (_, k) => riga(40, 280 - k * 14, `Riga ${k} della pagina ${i + 1} di testo normale`)).join('') })); l[0].t = 'Inizio';
@@ -368,6 +369,74 @@ prova('una curva che esce di molto dal foglio si vede dove deve', async a => {
 prova('ricerca nei campi: trova il valore al suo posto, non le parole dell’app', async a => {
   await a.open(makePdf(campo(1, '/V(Lucia Verdi)')), 'm.pdf'); await a.until('Pv.texts.size===1'); await a.key('Ctrl+f'); await scrivi(a, 'Verdi'); await a.until(`/^1 di 1/.test($('findCount').textContent)`); eq(await a.eval(`[Pv.find.range.toString(),!!Pv.find.range.startContainer.parentElement.closest('.say')]`), ['Verdi', true]);
   await a.open(makePdf(campo(1, '')), 'v.pdf'); await a.until('Pv.texts.size===1'); await a.key('Ctrl+f'); await scrivi(a, 'vuoto'); await a.until(`/Nessun risultato/.test($('findCount').textContent)`);
+});
+// Password, proprietà e avvisi.
+// Cifra i flussi con RC4 a 128 bit (revisione 3): password dell'utente user, del proprietario owner, permessi P.
+const md5 = b => createHash('md5').update(b).digest(), PAD = Buffer.from('28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A', 'hex'), ID = Buffer.from('0123456789abcdef');
+const rc4 = (k, d) => { const S = [...Array(256).keys()]; for (let i = 0, j = 0; i < 256; i++) { j = (j + S[i] + k[i % k.length]) & 255; [S[i], S[j]] = [S[j], S[i]]; } const o = Buffer.alloc(d.length); for (let n = 0, i = 0, j = 0; n < d.length; n++) { i = (i + 1) & 255; j = (j + S[i]) & 255; [S[i], S[j]] = [S[j], S[i]]; o[n] = d[n] ^ S[(S[i] + S[j]) & 255]; } return o; };
+function chiudi(objs, { user = '', owner = 'Gufo7xq', P = -44 } = {}) {
+  const pad = p => Buffer.concat([Buffer.from(p, 'latin1'), PAD]).subarray(0, 32); let k = md5(pad(owner)); for (let i = 0; i < 50; i++) k = md5(k); k = k.subarray(0, 16);
+  let O = pad(user); for (let i = 0; i < 20; i++) O = rc4(k.map(x => x ^ i), O); const p = Buffer.alloc(4); p.writeInt32LE(P);
+  let key = md5(Buffer.concat([pad(user), O, p, ID])); for (let i = 0; i < 50; i++) key = md5(key.subarray(0, 16)); key = key.subarray(0, 16);
+  let U = md5(Buffer.concat([PAD, ID])); for (let i = 0; i < 20; i++) U = rc4(key.map(x => x ^ i), U); U = Buffer.concat([U, Buffer.alloc(16)]);
+  const out = {}; for (const [n, o] of Object.entries(objs)) out[n] = typeof o === 'string' ? o : { ...o, s: rc4(md5(Buffer.concat([key, Buffer.from([+n & 255, +n >> 8, 0, 0, 0])])), Buffer.from(o.s, 'latin1')) };
+  out[90] = `<</Filter/Standard/V 2/R 3/Length 128/P ${P}/O<${O.toString('hex')}>/U<${U.toString('hex')}>>>`;
+  return makePdf(out, { trailer: `/Root 1 0 R/Encrypt 90 0 R/ID[<${ID.toString('hex')}><${ID.toString('hex')}>]` });
+}
+const segreto = (o = {}) => chiudi(pages([{ t: 'Testo riservato' }, { t: 'Seconda pagina' }]), o);
+const SPIA = `window.spia=[];for(const k of ['log','info','warn','error','debug'])console[k]=(...a)=>window.spia.push(a.map(String).join(' '));return 1`;
+prova('password: sbagliata, Esc, poi giusta; il documento di prima resta e la password non resta da nessuna parte', async a => {
+  await a.eval(SPIA); await a.open(rosso(), 'r.pdf'); await a.eval(`$('pdfScroll').focus();return 1`); await a.pick(segreto({ user: 'segreta' }), 'chiuso.pdf'); await a.until(`!$('modalbg').hidden&&$('dlg_pw')?.type==='password'`);
+  eq(await a.eval(`document.activeElement.id`), 'dlg_pw'); ok(/chiuso\.pdf/.test(await a.eval(`$('dlgBody').textContent`)));
+  await a.type('no'); await a.key('Enter'); await a.until(`/non è giusta/.test($('dlgErr').textContent)`); eq(await a.eval(`[!$('modalbg').hidden,$('dlg_pw').getAttribute('aria-invalid'),$('dlg_pw').value,document.activeElement.id]`), [true, 'true', 'no', 'dlg_pw']);
+  await a.key('Escape'); await wait(100); eq(await a.eval(`[$('modalbg').hidden,Pv.name,document.activeElement.id,Pv.doc.pages.length]`), [true, 'r', 'pdfScroll', 2]);
+  await a.pick(segreto({ user: 'segreta' }), 'chiuso.pdf'); await a.until(`!$('modalbg').hidden&&document.activeElement.id==='dlg_pw'`); await a.type('segreta'); await a.key('Enter'); await a.until(`Pv.name==='chiuso'&&Pv.ready`); await a.until('Pv.texts.size===2'); ok((await a.eval(`Pv.texts.get(0).el.textContent`)).includes('Testo riservato'));
+  // Anche la password del proprietario apre.
+  await a.pick(segreto({ user: 'segreta' }), 'altro.pdf'); await a.until(`!$('modalbg').hidden&&document.activeElement.id==='dlg_pw'`); await a.type('Gufo7xq'); await a.key('Enter'); await a.until(`Pv.name==='altro'&&Pv.ready`);
+  const tutto = await a.eval(`const s=[...window.spia,document.title,document.documentElement.outerHTML,JSON.stringify(localStorage),JSON.stringify(sessionStorage),...window.detti,$('statusText').textContent].join(' ');return s`);
+  ok(!/segreta|Gufo7xq/.test(tutto), 'la password è rimasta da qualche parte'); eq(await a.eval(`Object.keys(Pv).filter(k=>/pass|pw/i.test(k)).length+(Pv.doc.password?1:0)`), 0);
+});
+prova('ogni avviso del motore ha la sua frase', async a => {
+  const fs = await import('node:fs'), dir = new URL('../src/', import.meta.url), codes = new Set();
+  for (const f of fs.readdirSync(dir).filter(f => /^14.*\.js$/.test(f))) for (const m of fs.readFileSync(new URL(f, dir), 'utf8').matchAll(/\b(?:warn|pdfError|pdfNote)\(\s*'([a-z0-9-]+)'/g)) codes.add(m[1]);
+  ok(codes.size > 40, 'troppo pochi codici: ' + codes.size); const r = await a.eval(`return arg.filter(c=>!(typeof PDF_SAY!=='undefined'&&/^[A-ZÈ].{8,}\\.$/.test(PDF_SAY[c]||'')))`, [...codes]); eq(r, []);
+});
+const info = (d, extra = {}) => makePdf(pages([{}], { 50: `<<${d}>>`, ...extra }), { trailer: '/Root 1 0 R/Info 50 0 R' });
+prova('proprietà del documento: i nomi con HTML sono testo, le date si leggono, quelle senza senso no', async a => {
+  await a.open(info(`/Title(<img src=x onerror="window.preso=1">Rapporto)/Author(Anna <b>Verdi)/Subject(Bilancio)/CreationDate(D:20240315103000+01'00')/ModDate(D:99999999zzz)/Producer(Prova 1.0)`), 'i.pdf');
+  await a.eval(`runCommand('pdInfo');return 1`); await a.until(`!$('modalbg').hidden&&/Proprietà del documento/.test($('dlgTitle').textContent)`); await wait(100);
+  const t = await a.eval(`$('dlgBody').textContent`); eq(await a.eval(`[!!$('dlgBody').querySelector('img,b'),!!window.preso]`), [false, false]);
+  for (const w of ['<img src=x', 'Anna <b>Verdi', 'Bilancio', '15 marzo 2024', 'Prova 1.0', 'PDF 1.7', '1 pagina', 'Non protetto']) ok(t.includes(w), 'manca ' + w + ' in ' + t.slice(0, 300)); ok(!/9999|zzz|Invalid|NaN/.test(t), 'data senza senso mostrata: ' + t.slice(0, 300));
+  await a.key('Escape'); eq(await a.eval(`document.activeElement.id`), 'pdfScroll');
+});
+prova('proprietà: un titolo da 10 MB non blocca e non riempie la finestra', async a => {
+  await a.open(info(`/Title(${'Titolo lungo '.repeat(8e5)})`), 't.pdf'); const t0 = Date.now(); await a.eval(`runCommand('pdInfo');return 1`); await a.until(`!$('modalbg').hidden&&/Proprietà/.test($('dlgTitle').textContent)`); ok(Date.now() - t0 < 2000, 'lento'); ok(await a.eval(`$('dlgBody').textContent.length`) < 6000);
+});
+prova('firmato, cifrato e con tag: le proprietà lo dicono', async a => {
+  const o = pages([{ more: '/Annots[60 0 R]' }], { 60: '<</Type/Annot/Subtype/Widget/FT/Sig/T(Firma)/Rect[0 0 10 10]/V 61 0 R>>', 61: '<</Type/Sig/Filter/Adobe.PPKLite>>' }); o[1] = '<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[60 0 R]/SigFlags 3>>/MarkInfo<</Marked true>>/StructTreeRoot 62 0 R>>'; o[62] = '<</Type/StructTreeRoot>>';
+  await a.open(makePdf(o), 'f.pdf'); await a.eval(`runCommand('pdInfo');return 1`); await a.until(`!$('modalbg').hidden&&/Proprietà/.test($('dlgTitle').textContent)`); const t = await a.eval(`$('dlgBody').textContent`); ok(/firmato, firma non verificata/i.test(t), t.slice(0, 400)); ok(/con tag/i.test(t), t.slice(0, 400)); await a.key('Escape');
+  await a.open(segreto({ P: -64 }), 's.pdf'); await a.eval(`runCommand('pdInfo');return 1`); await a.until(`!$('modalbg').hidden&&/Proprietà/.test($('dlgTitle').textContent)`); const u = await a.eval(`$('dlgBody').textContent`); ok(/Protetto/.test(u) && /stampa: vietata/i.test(u) && /copia del testo: vietata/i.test(u), u.slice(0, 500));
+});
+const rotto = n => makePdf(pages([{}, { s: '/Nulla Do' }, {}].concat(Array.from({ length: n }, () => ({})))));
+prova('avvisi: la barra di stato dice quanti sono nella pagina e l’elenco porta alla pagina', async a => {
+  await a.open(rotto(0), 'w.pdf'); await a.until('Pv.texts.size===3'); eq(await a.eval(`$('pdfWarn').hidden`), true);
+  await a.key('PageDown'); await a.until(`Pv.page===1&&!$('pdfWarn').hidden`); eq(await a.eval(`$('pdfWarn').textContent`), '1 avviso in questa pagina'); await a.eval(`$('pdfWarn').click();return 1`); await a.until(`!$('modalbg').hidden&&/Avvisi/.test($('dlgTitle').textContent)`);
+  const t = await a.eval(`$('dlgBody').textContent`); ok(/Pagina 2/.test(t) && /manca/i.test(t), t); await a.eval(`runCommand('pdFirst');return 1`); await a.eval(`$('dlgBody').querySelector('[data-go]').click();return 1`); await a.until(`$('modalbg').hidden&&Pv.page===1`);
+  await a.key('Home'); await a.until(`Pv.page===0&&$('pdfWarn').hidden`);
+});
+prova('avvisi: 200.000 operatori sconosciuti non bloccano nulla', async a => {
+  const o = pages([{ s: Array.from({ length: 2e5 }, (_, i) => 'zz' + i.toString(36)).join(' ') }]); const t0 = Date.now(); await a.open(makePdf(o), 'molti.pdf'); await a.until('Pv.texts.size===1&&!$("pdfWarn").hidden', 20000); ok(Date.now() - t0 < 15000);
+  await a.eval(`$('pdfWarn').click();return 1`); await a.until(`!$('modalbg').hidden&&/Avvisi/.test($('dlgTitle').textContent)`); ok(await a.eval(`$('dlgBody').querySelectorAll('li').length`) <= 60); ok(await a.eval(`$('dlgBody').textContent.length`) < 8000);
+});
+prova('copia e stampa vietate: comandi spenti con il motivo, testo ancora leggibile', async a => {
+  await a.open(segreto({ P: -64 }), 'v.pdf'); await a.until('Pv.texts.size===2'); ok((await a.eval(`Pv.texts.get(0).el.textContent`)).includes('Testo riservato'));
+  await a.eval(`window.copiato=null;navigator.clipboard.writeText=async t=>{window.copiato=t};window.stampato=0;window.print=()=>{window.stampato++};return 1`); await a.said();
+  for (const c of ['pdCopyPage', 'pdCopyPar']) { await a.eval(`runCommand(arg);return 1`, c); await wait(150); } await a.eval(`runCommand('print');return 1`); await wait(150); eq(await a.eval(`[window.copiato,window.stampato]`), [null, 0]);
+  const d = (await a.said(300)).join(' '); ok(/non permette di copiare/.test(d) && /non permette di stampar/.test(d), d);
+  eq(await a.eval(`const ev=new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:new DataTransfer()});getSelection().selectAllChildren(Pv.texts.get(0).el);Pv.texts.get(0).el.dispatchEvent(ev);return ev.defaultPrevented`), true);
+  await a.eval(`openDrawer('Vista');runCommand('pdFitPage');return 1`); await wait(150); eq(await a.eval(`[...document.querySelectorAll('[data-action=pdCopyPage]')].map(b=>b.getAttribute('aria-disabled')+'|'+/non permette/.test(b.dataset.tip||b.title||''))`).then(l => [...new Set(l)]), ['true|true']);
+  // Un documento senza divieti torna normale.
+  await a.open(rosso(), 'r.pdf'); await a.until('Pv.texts.size===2'); await a.eval(`openDrawer('Vista');runCommand('pdCopyPage');return 1`); await a.until('window.copiato'); await wait(100); eq(await a.eval(`[...document.querySelectorAll('[data-action=pdCopyPage]')].some(b=>b.hasAttribute('aria-disabled'))`), false);
 });
 // Accessibilità: rilievi della revisione.
 prova('cursore nel testo: si sceglie e si copia con la sola tastiera', async a => {
