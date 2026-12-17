@@ -141,7 +141,7 @@ kbd{font:600 11px/1 'Segoe UI',system-ui,sans-serif;display:inline-block;padding
 .findbar{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:8px 14px;background:var(--surface);border-radius:var(--r);margin:var(--gap) var(--gap) 0;flex-shrink:0}
 .findbar label{font-weight:600;font-size:12px}
 .findbar input[type=search],.findbar input[type=text]{height:30px;width:200px;border:1px solid var(--line-strong);border-radius:var(--r-sm);background:var(--surface);color:var(--text);padding:0 8px}
-.find-count{min-width:84px;color:var(--text-2);font-size:12px}
+.find-rep{display:contents}#app.pdf .no-d,#app.pdf .find-style{display:none}.find-count{min-width:84px;color:var(--text-2);font-size:12px}
 .btn{display:inline-flex;justify-content:center;align-items:center;gap:6px;height:30px;padding:0 12px;border:1px solid var(--line-strong);border-radius:var(--r-sm);background:var(--surface);color:var(--text);white-space:nowrap}
 .btn:hover{background:var(--hover)}
 .btn.primary{color:var(--on-solid);font-weight:600;background:var(--accent);border-color:var(--accent)}
@@ -526,6 +526,8 @@ html[data-contrast=high] .chart{border:2px solid #000}
 .word-content.show-marks :is(p,h1,h2,h3,h4,h5,h6,li,figcaption,blockquote)::after{content:'¶';color:#6b8bd6;font-weight:400;font-style:normal;font-size:.9em;margin-left:2px}
 .word-content.show-marks span.tab::after{content:'→';position:absolute;left:0;top:-.1em;color:#6b8bd6;font-size:.85em;font-style:normal}
 .word-content.show-marks hr.pagebreak::after{content:'Interruzione di pagina ¶'}
+::highlight(pdf-all){background-color:rgba(255,205,40,.5);color:transparent}
+::highlight(pdf-cur){background-color:rgba(255,120,0,.6);color:transparent}
 ::highlight(os-spaces){background-color:rgba(107,139,214,.28)}
 .word-content p.dropcap::first-letter{float:left;font-size:3.35em;line-height:.82;margin:.06em .08em 0 0;font-weight:600;color:var(--dropcap-color,inherit)}
 .page-deco{position:absolute;inset:0;pointer-events:none;z-index:0;overflow:hidden}

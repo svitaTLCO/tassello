@@ -132,3 +132,23 @@ async function pdfFields(doc,page,view){const fields=[],notes=[],byRef=new Map()
   else{const l=[];for(const x of Array.isArray(v)?v.slice(0,50):[v])l.push(x instanceof PdfStr?pdfText(x):x instanceof PdfName?x.name:x instanceof PdfStream?pdfText(new PdfStr((await doc.stream(x)).slice(0,5000))):'');text=flags&8192&&type==='Tx'?'nascosto':l.filter(Boolean).join(', ').slice(0,5000)||'vuoto'}
   const r=pdfBounds(view,b),f={annot:i,sign:type==='Sig',x0:r[0],x1:r[2],y0:r[1],y1:r[3],y:r[1]+(r[3]-r[1])*.7,block:{kind:'field',alt:tip||name||'campo senza nome',text,runs:[{text}]}};fields.push(f);if(raw[i] instanceof PdfRef)byRef.set(raw[i].num,f)}
  return {fields,notes,byRef}}
+
+// Ricerca. Testo e parole cercate si riducono alla stessa forma: legature sciolte, accenti composti, virgolette semplici. odd segna i tratti cambiati, per tornare alle posizioni vere.
+const PDF_ODD=/(?:[^\t\n -~«»°À-įı-ıĴ-ľŁ-ňŊ-ž]|[^](?=\p{M}))\p{M}*/gu,PDF_HITS=10000,PDF_LIKE={'’':"'",'‘':"'",'‛':"'",'“':'"','”':'"','„':'"','‐':'-','‑':'-','–':'-','—':'-','­':'','​':''};
+function pdfFold(s,match){const odd=[];let out=s,grow=0;if(/[^\t\n -~]/.test(s))out=s.replace(PDF_ODD,(c,at)=>{const t=PDF_LIKE[c]??c.normalize('NFKC'),n=match?t:t.toLowerCase();if(n.length!==c.length){odd.push([at+grow,at+grow+n.length,at,at+c.length]);grow+=n.length-c.length}return n}).replace(/[\t ]/g,' ');return {text:match?out:out.toLowerCase(),odd}}
+// Dalla posizione nella forma ridotta a quella vera; end: la fine di un risultato.
+function pdfUnfold(odd,p,end){let a=0,b=odd.length;while(a<b){const m=(a+b)>>1;if(end?odd[m][0]<p:odd[m][0]<=p)a=m+1;else b=m}if(!a)return p;const [f,t,x,y]=odd[a-1];return p<t?end?y:x:p===t&&end?y:y+p-t}
+// Le parti di una pagina in cui si cerca, nello stesso ordine in cui lo strato di testo le mette nella pagina.
+const pdfLeaves=read=>read.blocks.flatMap(b=>b.rows?b.rows.flat():[b]),pdfLeafText=b=>b.kind==='field'?`${b.alt}: ${b.text}`:b.kind==='note'?`Nota${b.alt?' di '+b.alt:''}: ${b.text}`:b.text||b.alt||'';
+function pdfSearcher(doc){const pages=[],word=/[\p{L}\p{N}_]/u;let kept=0;
+ const load=async(i,signal)=>{const read=await pdfRead(doc,i,{signal}),l=pdfLeaves(read).map(pdfLeafText),at=[];let n=0;for(const s of l){at.push(n);n+=s.length+1}const p={text:l.join('\n'),at,blind:read.scan||read.unreadable};if(kept+n<5e7){kept+=n;pages[i]=p}return p};
+ // onPage(pagina,risultati) arriva man mano, cominciando dalla pagina from. I risultati finali sono nell'ordine del documento.
+ return {pages,async find(words,{match=false,whole=false,signal=null,from=0,onPage}={}){const q=pdfFold(words.trim().replace(/\s+/g,' '),match).text,by=[],n=doc.pages.length;let total=0,blind=0,more=false;if(!q)return {hits:[],blind,more};
+  const halt=()=>{if(signal?.aborted)throw pdfError('interrotto','Ricerca interrotta')};
+  for(let k=0;k<n&&!more;k++){const i=(from+k)%n,p=pages[i]||await load(i,signal);halt();if(p.blind)blind++;const {text,odd}=pdfFold(p.text,match),hits=[];let leaf=0;
+   for(let a=text.indexOf(q),turn=0;a>=0;a=text.indexOf(q,a)){const b=a+q.length;if(!(++turn&1023)){const w=doc.pause();if(w){await w;halt()}}
+    if(whole&&(word.test(text[a-1]||'')&&word.test(text[a])||word.test(text[b]||'')&&word.test(text[b-1]))){a++;continue}
+    if(total>=PDF_HITS){more=true;break}const x=pdfUnfold(odd,a),y=pdfUnfold(odd,b,true);while(leaf+1<p.at.length&&p.at[leaf+1]<=x)leaf++;const o=p.at[leaf],end=(p.at[leaf+1]??p.text.length+1)-1;let l=Math.max(o,x-60),r=Math.min(end,y+60);let before=p.text.slice(l,x),after=p.text.slice(y,r);if(l>o)before=before.slice(before.indexOf(' ')+1);if(r<end&&after.includes(' '))after=after.slice(0,after.lastIndexOf(' '));
+    hits.push({page:i,leaf,start:x-o,end:y-o,before,hit:p.text.slice(x,y),after});total++;a=b}
+   halt();by[i]=hits;if(onPage)onPage(i,hits);halt();const w=doc.pause();if(w){await w;halt()}}
+  return {hits:by.flat(),blind,more}}}}

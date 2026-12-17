@@ -54,15 +54,16 @@ def('wxpd','Generale',[
 def('wxp','Generale',[
  ['undo','Annulla','undo','Ctrl+Z',{short:'Annulla'}],
  ['redo','Ripeti','redo','Ctrl+Y / Ctrl+Maiusc+Z',{short:'Ripeti'}]]);
+def('wxd','Generale',[
+ ['find','Trova','search','Ctrl+F',{g:1,short:'Trova'}],
+ ['findNext','Trova successivo','down','F3',{g:1}],
+ ['findPrev','Trova precedente','up','Maiusc+F3',{g:1,kx:''}]]);
 def('wx','Generale',[
  ['readStatus','Leggi posizione e formattazione','speak','Alt+Maiusc+I',{g:1,short:'Leggi stato'}],
  ['cut','Taglia','cut','Ctrl+X',{native:1}],
  ['copy','Copia','copy','Ctrl+C',{native:1}],
  ['paste','Incolla','paste','Ctrl+V',{native:1,short:'Incolla'}],
- ['find','Trova','search','Ctrl+F',{g:1,short:'Trova'}],
- ['replace','Sostituisci','replace','Ctrl+H',{g:1,short:'Sostituisci'}],
- ['findNext','Trova successivo','down','F3',{g:1}],
- ['findPrev','Trova precedente','up','Maiusc+F3',{g:1,kx:''}]]);
+ ['replace','Sostituisci','replace','Ctrl+H',{g:1,short:'Sostituisci'}]]);
 def('wx','Formato carattere',[
  ['bold','Grassetto','t:<b>G</b>','Ctrl+B',{toggle:()=>isWord()?qs('bold'):isCalc()&&cs('bold')}],
  ['italic','Corsivo','t:<i>C</i>','Ctrl+I',{toggle:()=>isWord()?qs('italic'):isCalc()&&cs('italic')}],
