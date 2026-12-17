@@ -9,8 +9,8 @@ const pdfClamp=(v,a,b)=>v>a?v<b?v:b:a;
 // Il rettangolo che contiene un riquadro trasformato.
 function pdfBounds(m,b){const A=m[0]*b[0],B=m[0]*b[2],C=m[2]*b[1],D=m[2]*b[3],E=m[1]*b[0],G=m[1]*b[2],H=m[3]*b[1],I=m[3]*b[3],e=m[4],f=m[5],p=A+C+e,q=B+C+e,r=B+D+e,s=A+D+e,t=E+H+f,u=G+H+f,v=G+I+f,w=E+I+f;return [Math.min(p,q,r,s),Math.min(t,u,v,w),Math.max(p,q,r,s),Math.max(t,u,v,w)]}
 const pdfMeet=(a,b)=>[Math.max(a[0],b[0]),Math.max(a[1],b[1]),Math.min(a[2],b[2]),Math.min(a[3],b[3])];
-// Misure e matrice di una pagina alla scala chiesta, già girata. Una pagina enorme si riduce: scale dice la scala vera.
-function pdfViewport(page,scale=1){const [x0,y0,x1,y1]=page.box,w=x1-x0,h=y1-y0,max=page.limit||PDF_LIMITS.canvas;if(page.unit>0&&page.unit<1e4)scale*=page.unit;const want=scale;let s=Math.min(scale,Math.sqrt(max/(w*h)),16384/w,16384/h);
+// Misure e matrice di una pagina alla scala chiesta, già girata. Una pagina enorme si riduce: scale dice la scala vera; con whole falso no, perché se ne disegna solo un riquadro.
+function pdfViewport(page,scale=1,whole=true){const [x0,y0,x1,y1]=page.box,w=x1-x0,h=y1-y0,max=page.limit||PDF_LIMITS.canvas;if(page.unit>0&&page.unit<1e4)scale*=page.unit;const want=scale;let s=whole?Math.min(scale,Math.sqrt(max/(w*h)),16384/w,16384/h):scale;
  const r=page.rotate,m=r===90?[0,s,s,0,-y0*s,-x0*s]:r===180?[-s,0,0,s,x1*s,-y0*s]:r===270?[0,-s,-s,0,y1*s,x1*s]:[s,0,0,-s,-x0*s,y1*s];return {w:(r%180?h:w)*s,h:(r%180?w:h)*s,matrix:m,scale:s,cut:s<want*.999}}
 
 // Funzioni: fn(ingressi) -> uscite. Una funzione rovinata dà zeri, con avviso.
@@ -171,7 +171,7 @@ const PDF_STOP={stop:true};
 function pdfGap(parts,f){const n=f.wide?2:1,g=parts.filter(p=>typeof p==='number'&&p<-200).map(p=>-p).sort((a,b)=>a-b);return g.length>2&&parts.every(p=>!(p instanceof PdfStr)||p.bytes.length<=n)?g[g.length>>1]*1.6:200}
 // Arabo ed ebraico si disegnano da sinistra a destra, quindi i pezzi arrivano al contrario: si rimettono nell'ordine di lettura, con le forme normali delle lettere.
 const PDF_RTL=/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/,pdfPlainText=t=>/[\uFB00-\uFDFF\uFE70-\uFEFC]/.test(t)?t.replace(/[\uFB00-\uFDFF\uFE70-\uFEFC]+/g,x=>x.normalize('NFKC')):t;
-function pdfLogical(l){const t=l.join('');if(!PDF_RTL.test(t))return pdfPlainText(t);const kind=l.map(x=>PDF_RTL.test(x)?2:/[\p{L}\p{N}]/u.test(x)?1:0);if(l.length>1){const rtl=kind.filter(k=>k===2).length>=kind.filter((k,i)=>k===1&&!/\d/.test(l[i])).length,flip=(a,b)=>{for(b--;a<b;a++,b--){[l[a],l[b]]=[l[b],l[a]];[kind[a],kind[b]]=[kind[b],kind[a]]}},runs=k=>{for(let i=0;i<l.length;i++)if(kind[i]===k){let e=i;for(let j=i;j<l.length&&(kind[j]===k||!kind[j]);j++)if(kind[j]===k)e=j;flip(i,e+1);i=e}};if(rtl){flip(0,l.length);runs(1)}else runs(2)}return pdfPlainText(l.join(''))}
+function pdfLogical(l,w=null){const t=l.join('');if(!PDF_RTL.test(t))return pdfPlainText(t);const kind=l.map(x=>PDF_RTL.test(x)?2:/[\p{L}\p{N}]/u.test(x)?1:0);if(l.length>1){const rtl=kind.filter(k=>k===2).length>=kind.filter((k,i)=>k===1&&!/\d/.test(l[i])).length,flip=(a,b)=>{for(b--;a<b;a++,b--){[l[a],l[b]]=[l[b],l[a]];[kind[a],kind[b]]=[kind[b],kind[a]];if(w)[w[a],w[b]]=[w[b],w[a]]}},runs=k=>{for(let i=0;i<l.length;i++)if(kind[i]===k){let e=i;for(let j=i;j<l.length&&(kind[j]===k||!kind[j]);j++)if(kind[j]===k)e=j;flip(i,e+1);i=e}};if(rtl){flip(0,l.length);runs(1)}else runs(2)}return pdfPlainText(l.join(''))}
 // Sotto l'ingrandimento 1,5 la tela si chiede calcolata dal processore: sulla scheda grafica il testo piccolo perde le aste. Sopra, la scheda è più veloce.
 // Anche la tela passata a pdfRender va creata con questa funzione.
 const pdfCanvas=(w,h,scale=1)=>{const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d',{willReadFrequently:scale<1.5});return c};
@@ -362,17 +362,17 @@ class PdfPainter{
   const go=(x,y)=>{this.tm=T=[t0,t1,t2,t3,x*t0+y*t2+T[4],x*t1+y*t3+T[5]];len+=up?y:x};
   if(parts.some(p=>p instanceof PdfStr&&p.bytes.length>65536))parts=parts.flatMap(p=>p instanceof PdfStr?Array.from({length:Math.ceil(p.bytes.length/65536)},(_,i)=>new PdfStr(p.bytes.subarray(i*65536,(i+1)*65536))):p);
   // Lettere incorporate, riempite di un colore solo e senza maschere: matrice e colore si preparano una volta per scritta, poi cambia solo la posizione.
-  const face=f.face,fast=face&&!f.type3&&!up&&!this.off&&s.tr===0&&!s.fill.pattern&&!this.union&&!this.knock&&!this.piece&&!s.smask&&!this.soft,m0=A*t0,m1=A*t1,m2=S*t2,m3=S*t3,n=s.m,M=[m0*n[0]+m1*n[2],m0*n[1]+m1*n[3],m2*n[0]+m3*n[2],m2*n[1]+m3*n[3],0,0],F=face&&face.matrix,Z=fast&&pdfMul(F,M);let c=null;
-  for(const p of parts){if(typeof p==='number'){if(p<-200&&last&&last!==' '&&p<-(gap||=pdfGap(parts,f)))out.push(last=' ');if(p>400)back++;if(up)go(0,-p*k);else go(-p*k*s.tz,0);continue}if(!(p instanceof PdfStr))continue;
-   for(const g of f.decode(p)){if(!from){from=pdfMul([s.size*(s.tz||.001),0,0,s.size,0,s.ts],this.tm);start=len}const extra=s.tc+(g.space?s.tw:0),tx=g.text||(g.space?' ':'');if(tx)out.push(last=tx);if(++this.signs>5e6){this.warn('pagina-troppo-complessa');throw PDF_STOP}if(++this.toil>255){this.toil=0;const w=this.pause();if(w)yield w}if(!tx&&(g.gid||!f.face)&&!(f.face&&f.paths?.has(g.gid)&&!f.paths.get(g.gid).p)){this.lost++;this.lostName??=f.name}
+  const quiet=this.quiet,at=quiet?[]:null,face=f.face,fast=face&&!quiet&&!f.type3&&!up&&!this.off&&s.tr===0&&!s.fill.pattern&&!this.union&&!this.knock&&!this.piece&&!s.smask&&!this.soft,m0=A*t0,m1=A*t1,m2=S*t2,m3=S*t3,n=s.m,M=[m0*n[0]+m1*n[2],m0*n[1]+m1*n[3],m2*n[0]+m3*n[2],m2*n[1]+m3*n[3],0,0],F=face&&face.matrix,Z=fast&&pdfMul(F,M);let c=null;
+  for(const p of parts){if(typeof p==='number'){if(p<-200&&last&&last!==' '&&p<-(gap||=pdfGap(parts,f))){out.push(last=' ');at?.push([len,len])}if(p>400)back++;if(up)go(0,-p*k);else go(-p*k*s.tz,0);if(last===' '&&at?.length)at.at(-1)[1]=len;continue}if(!(p instanceof PdfStr))continue;
+   for(const g of f.decode(p)){if(!from){from=pdfMul([s.size*(s.tz||.001),0,0,s.size,0,s.ts],this.tm);start=len}const extra=s.tc+(g.space?s.tw:0),tx=g.text||(g.space?' ':'');if(tx){out.push(last=tx);at?.push([len,len])}if(++this.signs>5e6){this.warn('pagina-troppo-complessa');throw PDF_STOP}if(++this.toil>255){this.toil=0;const w=this.pause();if(w)yield w}if(!tx&&(g.gid||!f.face)&&!(quiet?this.bare(f,g):f.face&&f.paths?.has(g.gid)&&!f.paths.get(g.gid).p)){this.lost++;this.lostName??=f.name}
     if(fast){const e=this.outline(f,g);if(e.p&&!s.fill.none){this.toil+=e.work;if(!c){if(s.op&&s.fill.mix)this.warn('sovrastampa');this.brush(M,s.ca);c=this.c;c.fillStyle=s.fill.css}const x=s.ts*t2+T[4],y=s.ts*t3+T[5];c.setTransform(Z[0],Z[1],Z[2],Z[3],F[4]*M[0]+F[5]*M[2]+(x*n[0]+y*n[2]+n[4])-this.ox,F[4]*M[1]+F[5]*M[3]+(x*n[1]+y*n[3]+n[5])-this.oy);c.fill(e.p,'nonzero')}}
-    else if(!this.off){if(s.tk===false)this.unit++;const m=pdfMul([s.size*s.tz,0,0,s.size,0,s.ts],this.tm),r=this.glyph(f,g,pdfMul(up?pdfMul([1,0,0,1,-g.vx/1000,-g.vy/1000],m):m,s.m));if(r)yield r}
-    if(up)go(0,g.wy*k+extra);else go((g.width*k+extra)*s.tz,0);end=len}}
-  let text=back>out.length/2?out.join(''):pdfLogical(out);if(!text||this.off)return;len=end-start;if(/[\x00-\x1f]/.test(text))text=text.replace(/[\x00-\x1f]/g,' ');const page=pdfMul(pdfMul(from,s.m),this.back),one=pdfMul(pdfMul(this.lineOf(from,s),s.m),this.back);const t={text,matrix:page,width:Math.abs(len)*(up?Math.hypot(one[2],one[3]):Math.hypot(one[0],one[1]))},all=this.texts,high=Math.hypot(page[2],page[3]);
+    else if(!this.off&&!quiet){if(s.tk===false)this.unit++;const m=pdfMul([s.size*s.tz,0,0,s.size,0,s.ts],this.tm),r=this.glyph(f,g,pdfMul(up?pdfMul([1,0,0,1,-g.vx/1000,-g.vy/1000],m):m,s.m));if(r)yield r}
+    if(up)go(0,g.wy*k+extra);else go((g.width*k+extra)*s.tz,0);end=len;if(tx&&at)at.at(-1)[1]=len}}
+  let text=back>out.length/2?out.join(''):pdfLogical(out,at);if(!text||this.off)return;len=end-start;if(/[\x00-\x1f]/.test(text))text=text.replace(/[\x00-\x1f]/g,' ');const page=pdfMul(pdfMul(from,s.m),this.back),one=pdfMul(pdfMul(this.lineOf(from,s),s.m),this.back);const t={text,matrix:page,width:Math.abs(len)*(up?Math.hypot(one[2],one[3]):Math.hypot(one[0],one[1]))},all=this.texts,high=Math.hypot(page[2],page[3]);
   // Finto grassetto e ombre ripetono la stessa scritta quasi nello stesso punto: si tiene una volta sola.
   for(let i=Math.max(0,all.length-8);i<all.length;i++)if(all[i].text===text&&Math.hypot(all[i].matrix[4]-page[4],all[i].matrix[5]-page[5])<high*.15)return;
   const d=pdfMul(from,s.m),e=this.tm,z=pdfPoint(s.m,e[4],e[5]),r=pdfScaleOf(d)+1,b=[Math.min(d[4],z[0])-r,Math.min(d[5],z[1])-r,Math.max(d[4],z[0])+r,Math.max(d[5],z[1])+r],v=pdfMeet(b,this.soft||this.ox||this.oy?b:s.box);
-  if(s.tr%4===3)t.hidden=true;if(v[0]>=v[2]||v[1]>=v[3]||this.edge&&(b[2]<=0||b[3]<=0||b[0]>=this.edge[0]||b[1]>=this.edge[1]))t.outside=true;if(up)t.vertical=true;if(this.art)t.artifact=true;all.push(t)}
+  if(s.tr%4===3)t.hidden=true;if(v[0]>=v[2]||v[1]>=v[3]||this.edge&&(b[2]<=0||b[3]<=0||b[0]>=this.edge[0]||b[1]>=this.edge[1]))t.outside=true;if(up)t.vertical=true;if(this.art)t.artifact=true;if(at)this.place(t,out,at,start,len);all.push(t)}
  lineOf(from,s){const x=s.size*s.tz||1,y=s.size||1;return [from[0]/x,from[1]/x,from[2]/y,from[3]/y,0,0]}
  glyph(f,g,m){if(f.type3)return this.s.tr===3?null:this.type3(f,g,m);const mode=this.s.tr&3,fill=mode===0||mode===2,stroke=mode===1||mode===2,clip=this.s.tr>3;if(mode===3&&!clip)return;
   if(!f.face)return this.sysGlyph(f,g,m,fill,stroke);
@@ -486,7 +486,7 @@ class PdfPainter{
  // Il testo scritto in ActualText vale al posto di quello disegnato nel tratto; ciò che sta in un Artifact (numeri di pagina, testatine) si segna.
  tag(name,o){const art=pdfIsName(name,'Artifact');if(art)this.art++;const k={art,at:this.texts.length,text:null};this.marks.push(k);if(o instanceof PdfDict&&!o.has('ActualText')||o===undefined)return;return (async()=>{const d=o instanceof PdfName?await this.doc.key(await this.doc.key(this.res,'Properties'),o.name):o,t=d instanceof PdfDict&&d.has('ActualText')?await this.doc.key(d,'ActualText'):null;if(t instanceof PdfStr)k.text=pdfText(t)})()}
  unmark(){const k=this.marks.pop();if(k===true)this.off--;if(!k?.at&&k?.at!==0)return;if(k.art)this.art--;if(k.text===null||this.off||k.at>=this.texts.length)return;const a=this.texts[k.at],z=this.texts.at(-1),n=Math.hypot(a.matrix[0],a.matrix[1])||1,q=Math.hypot(z.matrix[0],z.matrix[1])||1,ux=a.matrix[0]/n,uy=a.matrix[1]/n,dx=z.matrix[4]+z.matrix[0]/q*z.width-a.matrix[4],dy=z.matrix[5]+z.matrix[1]/q*z.width-a.matrix[5];
-  this.texts.length=k.at;if(k.text)this.texts.push({...a,text:k.text,width:a.vertical||Math.abs(dx*uy-dy*ux)>Math.hypot(a.matrix[2],a.matrix[3])/2?a.width:Math.max(a.width,dx*ux+dy*uy)})}
+  this.texts.length=k.at;if(k.text)this.texts.push({...a,steps:undefined,text:k.text,width:a.vertical||Math.abs(dx*uy-dy*ux)>Math.hypot(a.matrix[2],a.matrix[3])/2?a.width:Math.max(a.width,dx*ux+dy*uy)})}
  async unseen(d){const doc=this.doc;if(!(d instanceof PdfDict))return false;if(!doc.layers)doc.layers=(async()=>{const o=await doc.key(await doc.get(doc.trailer.get('Root')),'OCProperties'),c=await doc.key(o,'D'),all=await doc.list(await doc.key(o,'OCGs')),off=new Set(pdfIsName(await doc.key(c,'BaseState'),'OFF')?all:[]);for(const x of await doc.list(await doc.key(c,'ON')))off.delete(x);for(const x of await doc.list(await doc.key(c,'OFF')))off.add(x);const names=async(o,d)=>{const v=await doc.key(o,'Intent'),l=(Array.isArray(v)?await doc.list(v):[v]).map(x=>x?.name).filter(Boolean);return l.length?l:d},want=await names(c,['View']);if(!want.includes('All'))for(const x of [...off])if(!(await names(x,['View'])).some(n=>want.includes(n)))off.delete(x);
   for(const a of await doc.list(await doc.key(c,'AS')))if(pdfIsName(await doc.key(a,'Event'),'View'))for(const x of await doc.list(await doc.key(a,'OCGs'))){const v=(await doc.key(await doc.key(await doc.key(x,'Usage'),'View'),'ViewState'))?.name;if(v==='OFF')off.add(x);else if(v==='ON')off.delete(x)}return off})();
   const off=await doc.layers;if(!pdfIsName(d.get('Type'),'OCMD'))return off.has(d);
@@ -551,20 +551,52 @@ const PDF_OPS={__proto__:null,q:[0,p=>p.save()],Q:[0,p=>p.restore()],cm:[6,(p,a)
 // Operatori scritti attaccati («refQ»): si dividono solo se tutta la parola è fatta di operatori noti.
 function pdfSplitOps(w){if(w.length>12)return null;for(let n=Math.min(3,w.length-1);n>0;n--){const a=w.slice(0,n);if(!Object.hasOwn(PDF_OPS,a))continue;const r=w.slice(n);if(Object.hasOwn(PDF_OPS,r))return [a,r];const b=pdfSplitOps(r);if(b)return [a,...b]}return null}
 
+// Legge i testi di una pagina senza disegnarla: segue gli stessi comandi, ma salta forme, colori, immagini e fogli.
+// Ogni testo ha in più steps (per ogni lettera dove comincia e dove finisce lungo la riga, in punti), mcid (il numero del
+// contenuto con tag), form (il modulo a cui quel numero appartiene) e lang.
+const PDF_STILL={moveTo(){},lineTo(){},bezierCurveTo(){},rect(){},closePath(){},addPath(){}};
+// Una tela che non c'è. Solo i campi con un font di sistema chiedono una misura: allora serve quella vera.
+const pdfBlind=()=>({save(){},restore(){},setTransform(){},font:'',measureText(t){if(!globalThis.document)return {width:50*t.length};const c=this.real??=pdfCanvas(1,1).getContext('2d');c.font=this.font;return c.measureText(t)}});
+class PdfReader extends PdfPainter{
+ quiet=true;tagged=null;bared=0;
+ show(parts){return this.spell(parts)}
+ flush(){}brush(){}device(){}space(){}color(){}image(){}shade(){}tile(){}endText(){}softMask(){return null}inkGroup(){}usual(){return null}
+ paint(){this.painted()}
+ clipTo(p,rule,m,b){this.s.box=pdfMeet(this.s.box,b)}
+ group(box,fn){return fn()}layered(box,a,fn){return fn()}blends(){return false}
+ // Una lettera senza testo conta come persa, se non è un disegno vuoto.
+ bare(f,g){if(!f.face)return false;const all=f.empty??=new Map();let e=all.get(g.gid);if(e===undefined){if(this.bared>2e6)return false;const n=pdfTry(()=>f.face.glyph(g.gid),[]).length;this.bared+=n;this.toil+=n>>4;all.set(g.gid,e=!n)}return e}
+ // at è già nell'ordine di lettura, come out: una legatura divide il suo posto fra le sue lettere.
+ place(t,out,at,start,len){const k=t.width/(len||1),s=new Float32Array(2*t.text.length);let n=0;for(let i=0;i<out.length;i++){const m=pdfPlainText(out[i]).length,a=at[i][0]-start,w=(at[i][1]-at[i][0])/m;for(let j=0;j<m&&n<s.length;j++){s[n++]=(a+j*w)*k;s[n++]=(a+(j+1)*w)*k}}
+  if(n===s.length)t.steps=s;const g=this.tagged;if(g){if(g.id>=0)t.mcid=g.id;if(g.form>=0)t.form=g.form;if(g.lang)t.lang=g.lang}}
+ tag(name,o){const was=this.tagged,r=super.tag(name,o),k=this.marks.at(-1);k.was=was;const set=d=>{if(!(d instanceof PdfDict))return;const id=d.get('MCID'),l=d.get('Lang');if(id>=0||l instanceof PdfStr)this.tagged={id:id>=0?id:was?.id,form:id>=0?this.where:was?.form,lang:l instanceof PdfStr?pdfText(l):was?.lang}};
+  if(o instanceof PdfName)return (async()=>{await r;set(await this.doc.key(await this.doc.key(this.res,'Properties'),o.name))})();set(o);return r}
+ unmark(){const k=this.marks.at(-1);super.unmark();if(k?.was!==undefined)this.tagged=k.was}
+ async inside(key,fn){const had=[this.tagged,this.where];this.where=key.num;try{return await super.inside(key,fn)}finally{[this.tagged,this.where]=had}}
+}
+// I lavori su un documento si fanno uno alla volta. first passa davanti a chi aspetta. Restituisce la funzione che lascia il posto:
+// chi è in fila e viene annullato se ne va subito.
+async function pdfTurn(doc,signal,first){if(doc.closed)throw pdfError('chiuso','Il documento è stato chiuso');const stop=()=>pdfError('interrotto','Disegno interrotto');if(signal?.aborted)throw stop();
+ if(doc.drawing)await new Promise((ok,no)=>{const q=doc.line,e={first,no:x=>{end();no(x)},ok:()=>{end();ok()}},quit=()=>{q.splice(q.indexOf(e),1);e.no(stop())},end=()=>signal?.removeEventListener('abort',quit);let i=first?q.findIndex(x=>!x.first):-1;if(i<0)i=q.length;q.splice(i,0,e);signal?.addEventListener('abort',quit)});
+ doc.drawing=true;return ()=>{const e=doc.line.shift();if(e)e.ok();else{doc.drawing=false;if(doc.closed)doc.wipe()}}}
 // Disegna una pagina su un canvas grande come pdfViewport(page,scale). Le pagine di un documento si disegnano una alla volta.
+// area [x,y,larghezza,altezza], in punti interi della pagina ingrandita, ne disegna solo un riquadro, su un canvas di quella misura.
 // Restituisce gli avvisi della pagina e i testi nell'ordine di disegno, con matrice e larghezza in punti della pagina.
-async function pdfRender(doc,page,ctx,{scale=1,signal=null,makePath=()=>new Path2D(),makeCanvas=(w,h)=>pdfCanvas(w,h,scale),yieldMs=12,annots=true}={}){if(typeof page==='number')page=doc.pages[page];if(!page?.box)throw pdfError('pagina-mancante','Questa pagina non esiste');if(!ctx)throw pdfError('tela-mancante','Il browser non ha dato lo spazio per disegnare');if(!(scale>0&&scale<1e5))throw pdfError('scala-non-valida','Ingrandimento non valido');
- const turn=doc.drawing,halt=()=>{if(signal?.aborted)throw pdfError('interrotto','Disegno interrotto')};halt();let free,quit;doc.drawing=new Promise(r=>free=r);
- // Chi è in fila e viene annullato se ne va subito; il suo posto si libera quando tocca a lui.
- if(turn)try{await Promise.race([turn,new Promise(r=>{quit=r;signal?.addEventListener('abort',r)})]);signal?.removeEventListener('abort',quit);halt()}catch(e){turn.then(free);throw e}
- const said=[],p=new PdfPainter(doc,ctx,{signal,makePath,makeCanvas});let n=-1;try{doc.used=doc.sheets=0;doc.beat=yieldMs;doc.turn=performance.now();doc.ears.add(said);n=doc.pages.indexOf(page);const view=pdfViewport(page,scale),w=Math.ceil(view.w),h=Math.ceil(view.h);p.pictures=doc.pictures??=new Map();doc.page=n;ctx.save();p.open=true;await pdfOutput(doc);
- await p.pause();if(view.cut)doc.warn('pagina-ridotta');p.back=pdfInverse(view.matrix);p.view0=view.matrix;p.edge=[w,h];p.start(view.matrix,[0,0,w,h]);ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.fillStyle='rgb(255,255,255)';ctx.fillRect(0,0,w,h);
+async function pdfRender(doc,page,ctx,{scale=1,signal=null,makePath=()=>new Path2D(),makeCanvas=(w,h)=>pdfCanvas(w,h,scale),yieldMs=12,annots=true,area=null,first=false}={}){
+ if(!doc.closed&&typeof page==='number')page=doc.pages[page];if(!doc.closed&&!page?.box)throw pdfError('pagina-mancante','Questa pagina non esiste');if(!ctx)throw pdfError('tela-mancante','Il browser non ha dato lo spazio per disegnare');if(!(scale>0&&scale<1e5))throw pdfError('scala-non-valida','Ingrandimento non valido');
+ if(area&&!(area.length===4&&area.every(Number.isInteger)&&area[2]>0&&area[3]>0&&area[2]<=16384&&area[3]<=16384&&area[2]*area[3]<=doc.limits.canvas))throw pdfError('riquadro-non-valido','Riquadro non valido');
+ return pdfGo(doc,page,new PdfPainter(doc,ctx,{signal,makePath,makeCanvas}),{scale,signal,yieldMs,annots,area,first})}
+async function pdfPageText(doc,page,{signal=null,yieldMs=12,annots=true,first=false}={}){if(!doc.closed&&typeof page==='number')page=doc.pages[page];if(!doc.closed&&!page?.box)throw pdfError('pagina-mancante','Questa pagina non esiste');
+ return pdfGo(doc,page,new PdfReader(doc,pdfBlind(),{signal,makePath:()=>PDF_STILL,makeCanvas:null}),{scale:1,signal,yieldMs,annots,first})}
+async function pdfGo(doc,page,p,{scale,signal,yieldMs,annots,area,first}){const free=await pdfTurn(doc,signal,first),ctx=p.c,said=[];
+ let n=-1;try{doc.used=doc.sheets=0;doc.beat=yieldMs;doc.turn=performance.now();doc.ears.add(said);n=doc.pages.indexOf(page);const view=pdfViewport(page,scale,!area),W=Math.ceil(view.w),H=Math.ceil(view.h),[X,Y,w,h]=area||[0,0,W,H],m=area?pdfMul(view.matrix,[1,0,0,1,-X,-Y]):view.matrix;p.pictures=doc.pictures??=new Map();doc.page=n;ctx.save();p.open=true;if(!p.quiet)await pdfOutput(doc);
+ await p.pause();if(view.cut&&!p.quiet)doc.warn('pagina-ridotta');p.back=pdfInverse(m);p.view0=m;p.edge=[W-X,H-Y];p.start(m,[0,0,w,h]);if(!p.quiet){ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.fillStyle='rgb(255,255,255)';ctx.fillRect(0,0,w,h)}
   // I contenuti sono uno o più flussi: insieme fanno un testo solo, e un comando può cominciare in uno e finire nell'altro.
   const c=await doc.get(page.dict.get('Contents')),sink=new PdfSink(Math.min(doc.limits.stream,64e6));if(c==null&&page.dict.get('Contents') instanceof PdfRef)doc.warn('contenuto-mancante');for(const x of Array.isArray(c)?c:[c]){await p.pause();try{const st=await doc.get(x);if(st instanceof PdfStream)sink.add(await doc.stream(st));else if(x!=null)doc.warn('contenuto-mancante')}catch(e){doc.warn('contenuto-mancante')}sink.put(10);if(sink.full)break}if(sink.full)doc.warn('flusso-troppo-grande');
   // La pagina è un gruppo isolato: le fusioni non devono vedere il foglio bianco.
   const pg=await doc.key(page.dict,'Group'),K=await doc.key(pg,'K')===true;await p.inkGroup(pg,page.resources);
   const go=async()=>{try{if(K)p.knock={below:null};await p.run(sink.bytes(),page.resources)}catch(e){if(e!==PDF_STOP)throw e}if(K){p.extra=0;while(p.stack.length>p.floor)p.restore();p.flush();p.knock=null}if(annots){let l=await doc.get(page.dict.get('Annots'));if(l?.length>5e4){doc.warn('pagina-troppo-complessa');l=l.slice(0,5e4)}await p.notes(await doc.list(l),[0,0,w,h],page.rotate)}};await (K||await p.blends(page.resources,/^(Normal|Compatible|Multiply|Darken)$/)?p.group(p.s.box,go,1,'source-over'):go())}
  catch(e){if(e!==PDF_STOP)throw e}
- finally{try{if(p.open){p.extra=0;p.floor=0;p.flush();while(p.stack.length)p.restore();ctx.restore()}}finally{doc.ears.delete(said);pdfEvict(doc.pictures,null,pdfBig,8e6);doc.page=null;free()}}
+ finally{try{if(p.open){p.extra=0;p.floor=0;p.flush();while(p.stack.length)p.restore();ctx.restore()}}finally{doc.ears.delete(said);if(doc.pictures)pdfEvict(doc.pictures,null,pdfBig,8e6);doc.page=null;free()}}
  if(p.lost>p.signs*.01){doc.page=n;doc.ears.add(said);doc.warn('testo-non-leggibile',p.lostName);doc.ears.delete(said);doc.page=null}
  if(said.length>=200)said.push(['troppi-avvisi','']);return {warnings:said.map(([code,detail])=>pdfNote(code,detail,n)),texts:p.texts}}

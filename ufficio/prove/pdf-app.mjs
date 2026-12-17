@@ -57,4 +57,11 @@ prova('la copia scaricata è identica all’originale', async a => { const b = r
 prova('un file ostile non chiude la scheda', async a => {
   const d = deflateSync(Buffer.from('[' + '()'.repeat(32e6))); await a.pick(makePdf(onePage('', '', { 4: { d: '/Filter/FlateDecode', s: d } })), 'ostile.pdf'); await a.until(`state.mode==='pdf'&&Pv.ready`, 18000); await a.eval(`setMode('word')`); eq(await a.eval(`state.mode`), 'word'); await a.open(blu(), 'dopo.pdf'); eq(await a.eval(COLORE), [0, 0, 255]);
 });
+prova('motore: quattro riquadri fanno la pagina intera, punto per punto', async a => {
+  const gs = '/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>/ExtGState<</M<</BM/Multiply/ca .6>>/S<</SMask<</S/Luminosity/G 20 0 R>>>>>>/Shading<</S<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 200 200]/Extend[true true]/Function<</FunctionType 2/Domain[0 1]/N 1/C0[1 0 0]/C1[0 0 1]>>>>>>/Pattern<</P 21 0 R>>';
+  const x = { 20: { d: '/Subtype/Form/BBox[0 0 200 200]/Group<</S/Transparency/CS/DeviceGray>>', s: '.5 g 30 30 150 150 re f' }, 21: { d: '/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 7 7]/XStep 7/YStep 7/Resources<<>>', s: '0 1 0 rg 1 1 3 3 re f' } };
+  await a.open(makePdf(onePage('/S sh q /M gs .2 .8 .4 rg 20 20 121 99 re f Q /Pattern cs /P scn 60 20 110 90 re f q /S gs 0 g 50 70 100 80 re f Q .7 w 0 13 m 200 171 l S 0 g BT /F 31 Tf 14 88 Td (Riquadri) Tj ET', gs, x)), 'riquadri.pdf');
+  const r = await a.eval(`const d=await pdfOpen(Pv.bytes.slice()),p=d.pages[0],one=async(area,w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;await pdfRender(d,p,c.getContext('2d',{willReadFrequently:true}),{scale:2.5,area});return c.getContext('2d').getImageData(0,0,w,h).data};const v=pdfViewport(p,2.5),W=Math.ceil(v.w),H=Math.ceil(v.h),X=W*.4|0,Y=H*.6|0,all=await one(null,W,H);let worst=0,bad=0;for(const [x,y,w,h] of [[0,0,X,Y],[X,0,W-X,Y],[0,Y,X,H-Y],[X,Y,W-X,H-Y]]){const b=await one([x,y,w,h],w,h);for(let j=0;j<h;j++)for(let i=0;i<w;i++)for(let k=0;k<3;k++){const e=Math.abs(b[(j*w+i)*4+k]-all[((y+j)*W+x+i)*4+k]);if(e>worst)worst=e;if(e>6)bad++}}return [worst,bad,W*H]`);
+  ok(r[1] < r[2] * .0005, `differenza massima ${r[0]}, punti diversi ${r[1]} su ${r[2]}`);
+});
 await run('App PDF in Chrome');
