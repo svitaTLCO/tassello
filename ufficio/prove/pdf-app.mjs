@@ -816,4 +816,20 @@ prova('revisione: «Copia il paragrafo» dalla seconda riga copia tutto il parag
   await a.eval(`window.copiato=null;navigator.clipboard.writeText=async t=>{window.copiato=t};const w=document.createTreeWalker(pdfBoxOf(0).querySelector('.pdf-text'),NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())&&!/rola divisa/.test(n.data));const e=n.parentElement;e.tabIndex=-1;e.focus();runCommand('pdCopyPar');return 1`); await a.until('window.copiato');
   const t = await a.eval('window.copiato'); ok(/^Questa riga/.test(t) && /con la fine\.$/.test(t), 'copiato: ' + t);
 });
+prova('revisione: «-» da solo o con Ctrl rimpicciolisce di un passo solo; con Maiusc niente', async a => {
+  await a.open(rosso(), 'r.pdf'); await a.until(FERMA, 15000); await wait(300); await a.eval(`$('pdfScroll').focus();pdfZoom(1);return 1`); await wait(200);
+  const passo = await a.eval(`runCommand('zoomDown');const z=Pv.zoom;pdfZoom(1);return z`); await wait(200); await a.eval(`$('pdfScroll').focus();return 1`);
+  await a.key('Maiusc+-'); await wait(150); eq(await a.eval('Pv.zoom'), 1);
+  await a.key('-'); await wait(150); eq(await a.eval('Pv.zoom'), passo); await a.eval(`pdfZoom(1);$('pdfScroll').focus();return 1`); await wait(200);
+  await a.key((await a.eval('MAC') ? 'Meta' : 'Ctrl') + '+-'); await wait(150); eq(await a.eval('Pv.zoom'), passo);
+});
+prova('revisione: un PDF che finisce di aprirsi mentre si è in Testo non chiude la barra Trova di Testo', async a => {
+  await a.eval(`setMode('word');runCommand('find');return 1`); await a.until(`!$('findbar').hidden`); const b64 = Buffer.from(rosso()).toString('base64');
+  await a.eval(`pdfOpenFile(new File([Uint8Array.from(atob(arg),c=>c.charCodeAt(0))],'x.pdf'),{keep:true});return 1`, b64); await a.until(`Pv.name==='x'`); await wait(300);
+  eq(await a.eval(`[state.mode,$('findbar').hidden]`), ['word', false]);
+});
+prova('revisione: l’avviso di una pagina si dice una volta, non a ogni ritorno nell’app', async a => {
+  await a.open(makePdf(pages([{ s: '/Manca Do' }, {}])), 'av.pdf'); await a.until('Pv.ready'); await wait(600); ok((await a.said(400)).some(t => /1 avviso in questa pagina/.test(t)), 'non si sente');
+  await a.eval(`setMode('word');return 1`); await wait(200); await a.eval(`setMode('pdf');return 1`); await wait(600); ok(!(await a.said(400)).some(t => /avvis/.test(t)), 'ripetuto');
+});
 await run('App PDF in Chrome');
