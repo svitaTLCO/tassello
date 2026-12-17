@@ -1,9 +1,10 @@
 // Motore PDF, colore: spazi del PDF, profili ICC (ICC.1) e conversione veloce dei campioni delle immagini.
 // Uno spazio ha n componenti, initial il colore di partenza e rgb(componenti) -> [r,g,b] da 0 a 255.
 const pdfByte=v=>v>0?v<1?v*255:255:0;
-// I sedici angoli della quadricromia in sRGB, misurati su inchiostri da stampa; in mezzo si interpola. Il nero è nero pieno.
-const PDF_INKS=[[255,255,255],[0,174,239],[236,0,140],[46,49,146],[255,242,0],[0,166,81],[237,28,36],[55,52,53]];
-function pdfCmyk(v){const c=pdfClamp(v[0]||0,0,1),m=pdfClamp(v[1]||0,0,1),y=pdfClamp(v[2]||0,0,1),k=1-pdfClamp(v[3]||0,0,1),o=[0,0,0],I=PDF_INKS;for(let i=0;i<3;i++){const a=I[0][i]+(I[1][i]-I[0][i])*c,b=I[2][i]+(I[3][i]-I[2][i])*c,d=I[4][i]+(I[5][i]-I[4][i])*c,e=I[6][i]+(I[7][i]-I[6][i])*c,p=a+(b-a)*m,q=d+(e-d)*m;o[i]=(p+(q-p)*y)*k}return o}
+// I sedici angoli della quadricromia in sRGB, misurati su inchiostri da stampa; in mezzo si interpola. Il nero è nero pieno. Gli otto senza nero:
+// bianco 255 255 255, C 0 174 239, M 236 0 140, CM 46 49 146, Y 255 242 0, CY 0 166 81, MY 237 28 36, CMY 55 52 53.
+function pdfCmyk(v){let c=v[0],m=v[1],y=v[2],k=v[3];c=c>0?c<1?c:1:0;m=m>0?m<1?m:1:0;y=y>0?y<1?y:1:0;k=1-(k>0?k<1?k:1:0);
+ let a=255-255*c,b=236-190*c,d=255-255*c,e=237-182*c,p=a+(b-a)*m;const r=(p+(d+(e-d)*m-p)*y)*k;a=255-81*c;b=49*c;d=242-76*c;e=28+24*c;p=a+(b-a)*m;const g=(p+(d+(e-d)*m-p)*y)*k;a=255-16*c;b=140+6*c;d=81*c;e=36+17*c;p=a+(b-a)*m;return [r,g,(p+(d+(e-d)*m-p)*y)*k]}
 const PDF_GRAY={name:'Gray',n:1,initial:[0],rgb:v=>{const g=pdfByte(v[0]);return [g,g,g]}},PDF_RGB={name:'RGB',n:3,initial:[0,0,0],rgb:v=>[pdfByte(v[0]),pdfByte(v[1]),pdfByte(v[2])]},PDF_CMYK={name:'CMYK',n:4,initial:[0,0,0,1],rgb:pdfCmyk};
 const PDF_DEVICE={__proto__:null,DeviceGray:PDF_GRAY,G:PDF_GRAY,CalGray:PDF_GRAY,DeviceRGB:PDF_RGB,RGB:PDF_RGB,CalRGB:PDF_RGB,DeviceCMYK:PDF_CMYK,CMYK:PDF_CMYK,CalCMYK:PDF_CMYK},PDF_DEFAULTS={__proto__:null,Gray:'DefaultGray',RGB:'DefaultRGB',CMYK:'DefaultCMYK'};
 const pdfByCount=(n,doc)=>n===1?PDF_GRAY:n===3?PDF_RGB:n===4?doc?.cmyk||PDF_CMYK:null;
@@ -65,13 +66,14 @@ async function pdfSpaceOf(doc,o,res,deep){const kind=(await doc.get(o[0]))?.name
  doc.warn('colore-sconosciuto',kind||'');return null}
 // Conversione dei campioni di un'immagine a 3 o 4 componenti: una griglia di colori già calcolati, interpolata per tetraedri.
 // luts porta ogni byte al valore della sua componente. Restituisce fn(campioni, quanti punti, uscita rgba, posizione).
-async function pdfGrid(cs,luts,pause=()=>{}){if(cs.lin){const [A,B,C]=luts.map((l,i)=>Float32Array.from(l,cs.lin.c[i])),[a,b,c]=cs.lin.m,G=PDF_GAMMA8;return (r,count,o,p)=>{for(let i=0,e=count*3;i<e;i+=3,p+=4){const x=A[r[i]],y=B[r[i+1]],z=C[r[i+2]],R=a[0]*x+b[0]*y+c[0]*z,g=a[1]*x+b[1]*y+c[1]*z,d=a[2]*x+b[2]*y+c[2]*z;o[p]=R<=0?0:R>=1?255:G[R*16384|0];o[p+1]=g<=0?0:g>=1?255:G[g*16384|0];o[p+2]=d<=0?0:d>=1?255:G[d*16384|0];o[p+3]=255}}}
+// st è il passo fra un punto e l'altro dei campioni (di solito quante sono le componenti).
+async function pdfGrid(cs,luts,pause=()=>{},st=cs.n){if(cs.lin){const [A,B,C]=luts.map((l,i)=>Float32Array.from(l,cs.lin.c[i])),[a,b,c]=cs.lin.m,G=PDF_GAMMA8;return (r,count,o,p)=>{for(let i=0,e=count*st;i<e;i+=st,p+=4){const x=A[r[i]],y=B[r[i+1]],z=C[r[i+2]],R=a[0]*x+b[0]*y+c[0]*z,g=a[1]*x+b[1]*y+c[1]*z,d=a[2]*x+b[2]*y+c[2]*z;o[p]=R<=0?0:R>=1?255:G[R*16384|0];o[p+1]=g<=0?0:g>=1?255:G[g*16384|0];o[p+2]=d<=0?0:d>=1?255:G[d*16384|0];o[p+3]=255}}}
  const n=cs.n;let G=n===3?33:17;
  // Una funzione lenta si campiona meno fitta: la tabella intera resta intorno ai due secondi.
  const t0=performance.now();for(let i=0;i<48;i++)cs.rgb(Array.from({length:n},(_,k)=>{const l=luts[k];return l[(i*(k*2+5)%48)/47*(l.length-1)|0]}));const each=(performance.now()-t0)/48;while(G>5&&each*G**n>2000)G=(G+1)>>1;const max=luts[0].length-1,T=new Float32Array(G**n*3),val=luts.map(l=>Array.from({length:G},(_,i)=>{const x=i/(G-1)*max,k=Math.min(x|0,max-1);return l[k]+(l[k+1]-l[k])*(x-k)})),v=Array(n).fill(0),ix=Array(n).fill(0);
  for(let i=0;i<T.length;i+=3){if(!(i%192)){const w=pause();if(w)await w}for(let k=0;k<n;k++)v[k]=val[k][ix[k]];const c=cs.rgb(v);T[i]=c[0];T[i+1]=c[1];T[i+2]=c[2];for(let k=n-1;k>=0&&++ix[k]===G;k--)ix[k]=0}
  const lo=new Int32Array(max+1),fr=new Float32Array(max+1);for(let i=0;i<=max;i++){const x=i/max*(G-1),k=Math.min(Math.floor(x),G-2);lo[i]=k;fr[i]=x-k}const C=3,B=G*3,A=G*B,K=G*A,X=n===3?[A,B,C]:[K,A,B];
- return (r,count,o,p)=>{const [a,b,c]=X;let l0=-1,l1=0,l2=0,l3=0;for(let i=0,e=count*n;i<e;i+=n,p+=4){const x=r[i],y=r[i+1],z=r[i+2],w=n===4?r[i+3]:0;if(x===l0&&y===l1&&z===l2&&w===l3){o[p]=o[p-4];o[p+1]=o[p-3];o[p+2]=o[p-2];o[p+3]=255;continue}l0=x;l1=y;l2=z;l3=w;
+ return (r,count,o,p)=>{const [a,b,c]=X;let l0=-1,l1=0,l2=0,l3=0;for(let i=0,e=count*st;i<e;i+=st,p+=4){const x=r[i],y=r[i+1],z=r[i+2],w=n===4?r[i+3]:0;if(x===l0&&y===l1&&z===l2&&w===l3){o[p]=o[p-4];o[p+1]=o[p-3];o[p+2]=o[p-2];o[p+3]=255;continue}l0=x;l1=y;l2=z;l3=w;
    const fx=fr[x],fy=fr[y],fz=fr[z];let q=lo[x]*a+lo[y]*b+lo[z]*c+(n===4?lo[w]*C:0),s1,s2,f1,f2,f3;
    if(fx>=fy){if(fy>=fz){s1=a;s2=a+b;f1=fx;f2=fy;f3=fz}else if(fx>=fz){s1=a;s2=a+c;f1=fx;f2=fz;f3=fy}else{s1=c;s2=a+c;f1=fz;f2=fx;f3=fy}}else if(fz>=fy){s1=c;s2=b+c;f1=fz;f2=fy;f3=fx}else if(fz>=fx){s1=b;s2=b+c;f1=fy;f2=fz;f3=fx}else{s1=b;s2=a+b;f1=fy;f2=fx;f3=fz}
    const w0=1-f1,w1=f1-f2,w2=f2-f3,s3=a+b+c;let R=w0*T[q]+w1*T[q+s1]+w2*T[q+s2]+f3*T[q+s3],g=w0*T[q+1]+w1*T[q+s1+1]+w2*T[q+s2+1]+f3*T[q+s3+1],d=w0*T[q+2]+w1*T[q+s1+2]+w2*T[q+s2+2]+f3*T[q+s3+2];

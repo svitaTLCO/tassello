@@ -65,7 +65,7 @@ class Ctx {
     const [sx, sy, sw, sh, dx, dy, dw, dh] = a.length === 8 ? a : a.length === 4 ? [0, 0, img.width, img.height, ...a] : [0, 0, img.width, img.height, a[0], a[1], img.width, img.height], i = inv(this.s.m);
     // L'immagine com'è adesso: i disegni successivi sulla sorgente non contano.
     const ops = img.ctx?.ops.slice(), px = ops ? (x, y) => img.ctx.pixelOf(ops, x, y) : (x, y) => img.at(x, y);
-    this.images.push({ img, m: this.s.m, args: a, smooth: this.s.imageSmoothingEnabled }); if (!i) return;
+    this.images.push({ img, m: this.s.m, args: a, smooth: this.s.imageSmoothingEnabled, quality: this.s.imageSmoothingQuality }); if (!i) return;
     const uv = (x, y) => { const [u, v] = at(i, x, y); return [(u - dx) / dw * sw + sx, (v - dy) / dh * sh + sy]; };
     this.put({ has: (x, y) => { const [u, v] = uv(x, y); return u >= sx && v >= sy && u < sx + sw && v < sy + sh; }, color: (x, y) => px(...uv(x, y)) });
   }

@@ -28,10 +28,11 @@ async function pdfDecode(stream,warn,{limits=PDF_LIMITS,pause=()=>{}}={}){const 
  return {bytes,image:null,spent}}
 // Prima il browser; se si ferma (dati troncati, checksum errato, byte in coda) riprova il decompressore nostro, che tiene il buono.
 async function pdfFlate(bytes,warn,limit,pause){if(!bytes.length)return bytes;
- const sink=new PdfSink(limit,bytes.length*4);let good=true;
+ // I pezzi si uniscono una volta sola, alla fine: niente copie a ogni raddoppio e nessuno spazio tenuto in più.
+ const parts=[];let good=true,n=0,full=false;
  try{const ds=new DecompressionStream('deflate'),w=ds.writable.getWriter(),r=ds.readable.getReader();w.write(bytes).catch(()=>{});w.close().catch(()=>{});
-  for(;;){const {done,value}=await r.read();if(done)break;sink.add(value);if(sink.full){r.cancel().catch(()=>{});break}}}catch(e){good=false}
- if(good){if(sink.full)warn('flusso-troppo-grande');return sink.bytes()}
+  for(;;){const {done,value}=await r.read();if(done)break;full=n+value.length>limit;const v=full?value.subarray(0,limit-n):value;parts.push(v);n+=v.length;if(full){r.cancel().catch(()=>{});break}}}catch(e){good=false}
+ if(good){if(full)warn('flusso-troppo-grande');return parts.length===1?parts[0]:pdfCat(...parts)}
  const o=await pdfInflate(bytes,limit,pause);if(o.full)warn('flusso-troppo-grande');else if(!o.ok)warn('flusso-troncato');return o.bytes}
 
 // Flate senza il browser: si ferma al primo errore e restituisce quello che ha letto (ok dice se è arrivato in fondo).

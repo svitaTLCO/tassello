@@ -10,7 +10,9 @@ class PdfDict{constructor(map=new Map()){this.map=map}get(k){return this.map.get
 // num e gen: l'oggetto da cui viene il flusso, serve alla decifratura.
 class PdfStream{constructor(dict,bytes,num=-1,gen=0){this.dict=dict;this.bytes=bytes;this.num=num;this.gen=gen}}
 const pdfTry=(fn,no=null)=>{try{return fn()}catch(e){return no}};
-const PDF_EOF=new PdfOp('');
+const PDF_EOF=new PdfOp(''),PDF_SHUT=new PdfOp('>>'),PDF_DELIM={__proto__:null};for(const c of '()<>[]{}/%')PDF_DELIM[c.charCodeAt(0)]=new PdfOp(c);
+// Le parole fino a tre byte (quasi tutti i comandi di una pagina) si creano una volta sola.
+const PDF_SHORT=new Map();
 const pdfIsName=(o,n)=>o instanceof PdfName&&(n===undefined||o.name===n);
 // Classi dei byte: 1 spazio, 2 delimitatore, 4 inizio di un numero.
 const PDF_CH=(()=>{const t=new Uint8Array(256);for(const c of [0,9,10,12,13,32])t[c]=1;for(const c of '()<>[]{}/%')t[c.charCodeAt(0)]=2;for(const c of '0123456789+-.')t[c.charCodeAt(0)]=4;return t})();
@@ -25,16 +27,17 @@ class PdfLexer{
   if(PDF_CH[c]===4)return this.number();
   if(c===47)return this.name();
   if(c===40)return this.string();
-  if(c===60){if(b[this.pos+1]===60){this.pos+=2;return this.nest(()=>this.dict())}return this.hex()}
-  if(c===91){this.pos++;return this.nest(()=>this.array())}
-  if(c===62&&b[this.pos+1]===62){this.pos+=2;return new PdfOp('>>')}
-  if(PDF_CH[c]===2){this.pos++;return new PdfOp(String.fromCharCode(c))}
+  if(c===60){if(b[this.pos+1]===60){this.pos+=2;return this.nest(true)}return this.hex()}
+  if(c===91){this.pos++;return this.nest(false)}
+  if(c===62&&b[this.pos+1]===62){this.pos+=2;return PDF_SHUT}
+  if(PDF_CH[c]===2){this.pos++;return PDF_DELIM[c]}
   // Nessuna parola vera supera 127 byte: oltre, il resto si legge come un'altra parola.
-  const s=this.pos,e=Math.min(b.length,s+127);while(this.pos<e&&!(PDF_CH[b[this.pos]]&3))this.pos++;const w=pdfLatin(b,s,this.pos);
-  return w==='true'?true:w==='false'?false:w==='null'?null:new PdfOp(w)}
+  const s=this.pos,L=Math.min(b.length,s+127);let p=s+1;while(p<L&&!(PDF_CH[b[p]]&3))p++;this.pos=p;const n=p-s;
+  if(n<4){const k=n===1?c:n===2?c<<8|b[s+1]:(c|256)<<16|b[s+1]<<8|b[s+2],o=PDF_SHORT.get(k);if(o)return o;const w=new PdfOp(pdfLatin(b,s,p));if(PDF_SHORT.size<4096)PDF_SHORT.set(k,w);return w}
+  const w=pdfLatin(b,s,p);return w==='true'?true:w==='false'?false:w==='null'?null:new PdfOp(w)}
  // made conta gli elementi dell'oggetto che si sta leggendo: pochi kB compressi possono chiederne decine di milioni.
  more(){if(++this.made>1e6)throw Error('Oggetto PDF troppo grande')}
- nest(fn){if(!this.depth)this.made=0;if(++this.depth>PDF_LIMITS.depth)throw Error('Oggetti PDF annidati troppo in profondità');try{return fn()}finally{this.depth--}}
+ nest(dict){if(!this.depth)this.made=0;if(++this.depth>PDF_LIMITS.depth)throw Error('Oggetti PDF annidati troppo in profondità');try{return dict?this.dict():this.array()}finally{this.depth--}}
  // Un numero; due interi seguiti da R sono un riferimento. I numeri malformati si leggono fin dove hanno senso.
  number(){const v=this.num();if(!Number.isInteger(v)||v<0)return v;const at=this.pos,b=this.b;let p=at;
   while(PDF_CH[b[p]]===1)p++;if(p===at)return v;const g0=p;let gen=0;while(b[p]>=48&&b[p]<=57&&p-g0<6)gen=gen*10+b[p++]-48;if(p===g0)return v;
@@ -105,16 +108,20 @@ class PdfDoc{
     const free=[];d=await this.xrefTable(lx,free);const x=d.get('XRefStm');if(Number.isInteger(x)&&!seen.has(x)){seen.add(x);await this.xrefStream(x)}for(const n of free)if(!this.xref.has(n))this.xref.set(n,null)}
    else d=await this.xrefStream(pos);
    for(const [k,v] of d.map)if(!this.trailer.has(k))this.trailer.map.set(k,v);if(d.has('Prev')){const p=d.get('Prev');todo.push(p instanceof PdfRef?p.num:p)}}}
- async xrefTable(lx,free){for(;;){let start=lx.next();if(start instanceof PdfOp){if(start.op!=='trailer')throw Error('xref');const d=lx.next();if(!(d instanceof PdfDict))throw Error('trailer');return d}
+ async xrefTable(lx,free){const b=lx.b,map=this.xref;for(;;){let start=lx.next();if(start instanceof PdfOp){if(start.op!=='trailer')throw Error('xref');const d=lx.next();if(!(d instanceof PdfDict))throw Error('trailer');return d}
    const n=lx.next();if(!Number.isInteger(start)||!Number.isInteger(n))throw Error('xref');
-   for(let i=0;i<n;i++){if(!(i&4095))await this.pause();const back=lx.pos,pos=lx.next(),gen=lx.next(),t=lx.next();if(pos instanceof PdfOp){lx.pos=back;break}if(!(t instanceof PdfOp)||t.op!=='n'&&t.op!=='f')throw Error('xref');
+   for(let i=0;i<n;i++){if(!(i&4095)){const z=this.pause();if(z)await z}
+    // Le voci scritte come vuole la norma (dieci cifre, cinque cifre, una lettera) si leggono senza passare dal lettore.
+    let q=lx.pos;while(PDF_CH[b[q]]===1)q++;const k=b[q+17];if(i&&(k===110||k===102)&&b[q+10]===32&&b[q+16]===32&&PDF_CH[b[q+18]]===1){let v=0,g=0,j=0;for(;j<10;j++){const c=b[q+j]-48;if(c<0||c>9)break;v=v*10+c}if(j===10)for(j=11;j<16;j++){const c=b[q+j]-48;if(c<0||c>9)break;g=g*10+c}
+     if(j===16){lx.pos=q+18;if(k===102)free.push(start+i);else if(!map.has(start+i))map.set(start+i,{pos:v,gen:g});continue}}
+    const back=lx.pos,pos=lx.next(),gen=lx.next(),t=lx.next();if(pos instanceof PdfOp){lx.pos=back;break}if(!(t instanceof PdfOp)||t.op!=='n'&&t.op!=='f')throw Error('xref');
     // Alcuni programmi numerano da 1 una tabella che comincia con la voce libera 0.
     if(!i&&start===1&&t.op==='f'&&gen===65535)start=0;
     if(t.op==='f')free.push(start+i);else if(!this.xref.has(start+i))this.xref.set(start+i,{pos,gen})}}}
  async xrefStream(pos){const s=this.parseAt(pos)?.value;if(!(s instanceof PdfStream)||!pdfIsName(s.dict.get('Type'),'XRef'))throw Error('xref');
   const {bytes:b,spent}=await pdfDecode(s,(c,x)=>{if(c==='filtro-sconosciuto'){this.warn(c,x);throw Error('xref')}},{limits:this.quota(),pause:()=>this.pause()}),w=s.dict.get('W'),idx=s.dict.get('Index')||[0,s.dict.get('Size')||0];if(!Array.isArray(w)||w.length<3||!w.every(x=>Number.isInteger(x)&&x>=0&&x<9))throw Error('xref');
   this.used+=spent;const row=w[0]+w[1]+w[2];if(!row)throw Error('xref');let p=0;const num=n=>{let v=0;while(n--)v=v*256+b[p++];return v};
-  for(let i=0;i+1<idx.length;i+=2)for(let k=0;k<idx[i+1]&&p+row<=b.length;k++){if(this.xref.size>5e6)throw Error('xref');if(!(k&4095))await this.pause();const t=w[0]?num(w[0]):1,a=num(w[1]),c=num(w[2]),n=idx[i]+k;if(!this.xref.has(n))this.xref.set(n,t===1?{pos:a,gen:c}:t===2?{pack:a,index:c}:null)}
+  for(let i=0;i+1<idx.length;i+=2)for(let k=0;k<idx[i+1]&&p+row<=b.length;k++){if(!(k&4095)){const z=this.pause();if(z)await z}if(this.xref.size>5e6)throw Error('xref');const t=w[0]?num(w[0]):1,a=num(w[1]),c=num(w[2]),n=idx[i]+k;if(!this.xref.has(n))this.xref.set(n,t===1?{pos:a,gen:c}:t===2?{pack:a,index:c}:null)}
   return s.dict}
 
  // L'oggetto scritto a una posizione: {num, gen, value}, oppure null se lì non comincia un oggetto.
@@ -151,13 +158,15 @@ class PdfDoc{
  // Ricostruisce l'indice scorrendo il file in cerca di «numero generazione obj». Vince l'ultima definizione.
  async repair(){if(this.repaired)return;this.repaired=true;this.warn('file-riparato');const b=this.data,found=[],digit=c=>c>=48&&c<=57;this.cache.clear();this.ready=new Map();this.packs.clear();this.xref=new Map();let free;this.scan=new Promise(r=>free=r);
   try{for(let i=pdfFind(b,'obj');i>=0;i=pdfFind(b,'obj',i+3)){if(!(found.length&1023)){const w=this.pause();if(w)await w}let p=i-1;while(p>=0&&PDF_CH[b[p]]===1)p--;let e=p;while(p>=0&&digit(b[p]))p--;if(p===e||e-p>5)continue;let q=p;while(q>=0&&PDF_CH[b[q]]===1)q--;if(q===p)continue;e=q;while(q>=0&&digit(b[q]))q--;if(q===e||e-q>10)continue;
-   const num=Number(pdfLatin(b,q+1,e+1));this.xref.set(num,{pos:q+1,gen:0});found.push([num,q+1])}}finally{this.scan=null;free()}
+   let num=0;for(let k=q+1;k<=e;k++)num=num*10+b[k]-48;this.xref.set(num,{pos:q+1,gen:0});found.push([num,q+1])}}finally{this.scan=null;free()}
   // Chi ha chiesto la riparazione mette in memoria la sua promessa subito dopo: si toglie, o aspetterebbe sé stessa.
   await null;this.cache.clear();this.ready=new Map();this.packs.clear();
   // I flussi di oggetti compressi e i dizionari finali, nell'ordine del file.
   let root=null,cat=null;const keep=d=>{for(const [k,v] of d.map)if(['Root','Encrypt','ID','Info'].includes(k))this.trailer.map.set(k,v)};
   for(let i=pdfFind(b,'trailer');i>=0;i=pdfFind(b,'trailer',i+7)){if(this.read>this.most)break;const w=this.pause();if(w)await w;const lx=new PdfLexer(b,i+7);try{const d=lx.next();if(d instanceof PdfDict&&d.has('Root')){keep(d);root=d}}catch(e){}this.read+=lx.pos-i}
-  const packs=[];for(const [num,pos] of found){if(this.read>this.most)break;const w=this.pause();if(w)await w;if(this.xref.get(num)?.pos!==pos)continue;const v=this.parseAt(pos)?.value,d=v instanceof PdfStream?v.dict:v;if(!(d instanceof PdfDict))continue;const t=d.get('Type');
+  // Si aprono solo gli oggetti in cui compare uno dei tre tipi che servono qui.
+  const hot=new Set();for(const w of ['ObjStm','XRef','Catalog']){await this.pause();for(let i=pdfFind(b,w),lo=0;i>=0;i=pdfFind(b,w,i+4)){let hi=found.length;while(lo<hi){const k=lo+hi>>1;if(found[k][1]<i)lo=k+1;else hi=k}if(lo)hot.add(lo-1)}}
+  const packs=[];for(const k of [...hot].sort((a,b)=>a-b)){const [num,pos]=found[k];if(this.read>this.most)break;const w=this.pause();if(w)await w;if(this.xref.get(num)?.pos!==pos)continue;const v=this.parseAt(pos)?.value,d=v instanceof PdfStream?v.dict:v;if(!(d instanceof PdfDict))continue;const t=d.get('Type');
    if(pdfIsName(t,'XRef')&&!root)keep(d);else if(pdfIsName(t,'ObjStm')&&v instanceof PdfStream)packs.push([num,pos]);else if(pdfIsName(t,'Catalog'))cat=new PdfRef(num,0)}
   if(!this.crypt)await this.setup();
   for(const [num,pos] of packs)for(const [id] of await this.pack(num)){const e=this.xref.get(id);if(!e||e.pos!==undefined&&e.pos<pos||e.from<pos)this.xref.set(id,{pack:num,index:0,from:pos})}

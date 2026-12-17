@@ -136,7 +136,7 @@ async function pdfJpxCode(b,p,{warn,pause,limit,fit}){const u16=p=>b[p]<<8|b[p+1
  try{while(p+3<L){const m=u16(p);if(m===0xFFD9)break;const n=u16(p+2),s=p+4,e=p+2+n;if(e>L||n<2){bad=true;break}
   if(m===0xFF51){X=u32(s+2);Y=u32(s+6);X0=u32(s+10);Y0=u32(s+14);TW=u32(s+18);TH=u32(s+22);TX=u32(s+26);TY=u32(s+30);const n=u16(s+34);if(!n||n>64||X<=X0||Y<=Y0||!TW||!TH||TX>X0||TY>Y0||(X-X0)*(Y-Y0)>limit)return null;for(let i=0;i<n;i++){const k=s+36+i*3;C.push({prec:(b[k]&127)+1,sg:b[k]>>7,dx:b[k+1],dy:b[k+2]});if(!b[k+1]||!b[k+2]||C[i].prec>30)return null}}
   else if(m===0xFF90){if(!C.length)return null;const t=u16(s),len=u32(s+2),part=b[s+6];let end=len?p+len:L;if(end>L){end=L;bad=true}let o=tiles.get(t);if(!o){o={cod:null,coc:[],qcd:null,qcc:[],rgn:[],poc:null,data:[],ppt:[],ppm:[]};tiles.set(t,o)}
-   let q=e,parsed=false;while(q+3<end){const k=u16(q);if(k===0xFF93){q+=2;parsed=true;break}const z=u16(q+2);if(k===0xFF61)o.ppt.push([(o.parts||0)*256+b[q+4],b.subarray(q+5,q+2+z)]);else marks(k&255,q+4,Math.min(end,q+2+z),o);q+=2+Math.max(2,z)}
+   let q=e,parsed=false;while(q+1<end){const k=u16(q);if(k===0xFF93){q+=2;parsed=true;break}const z=u16(q+2);if(k===0xFF61)o.ppt.push([(o.parts||0)*256+b[q+4],b.subarray(q+5,q+2+z)]);else marks(k&255,q+4,Math.min(end,q+2+z),o);q+=2+Math.max(2,z)}
    o.parts=(o.parts||0)+1;if(parsed){o.data.push(b.subarray(q,end));o.ppm.push(tiles.n=(tiles.n||0)+1)}p=Math.max(end,p+12);continue}
   else if(m===0xFF60)ppm.push([b[s],b.subarray(s+1,e)]);else marks(m&255,s,e,main);
   p=e}}catch(e){if(!tiles.size)return null;bad=true}

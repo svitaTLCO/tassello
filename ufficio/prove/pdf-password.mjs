@@ -71,6 +71,7 @@ test('senza crypto.subtle', async () => {
   finally { Object.defineProperty(globalThis, 'crypto', c); }
 });
 test('lettere che la password vecchia non sa scrivere non si troncano', () => rejects(pdfOpen(cifrato('RC4 128', { user: 'AB' }), { password: 'Łɂ' }), 'password'));
+test('password con segni composti: vale la forma normale', async () => { await check(await pdfOpen(cifrato('AES 256', { user: 'fi' }), { password: 'ﬁ' })); });
 test('permessi cambiati a mano: valgono quelli cifrati', async () => { eq((await pdfOpen(cifrato('AES 256', { P: -44 | 8, perms: -44 & ~8 }))).canEdit, false); eq((await pdfOpen(cifrato('AES 256', { P: -44 & ~8, perms: -44 | 8 }))).canEdit, true); });
 test('cifratura che punta a un oggetto assente: avviso', async () => { const d = await pdfOpen(makePdf({ 1: '<</Type/Catalog/Pages 2 0 R>>', 2: '<</Type/Pages/Kids[3 0 R]/Count 1>>', 3: '<</Type/Page>>' }, { trailer: '/Root 1 0 R/Encrypt 77 0 R' })); ok(d.warnings.some(w => w.code === 'cifratura-illeggibile')); });
 test('metodo di cifratura sconosciuto: lo si dice', () => rejects(pdfOpen(bytes(latin(cifrato('AES 128')).replace('/CFM/AESV2', '/CFM/AESV9'))), 'cifratura-non-disponibile'));
