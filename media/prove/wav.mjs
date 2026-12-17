@@ -62,13 +62,25 @@ await test('32 bit, solo un intervallo', async () => {
   eq(back.buffer.data[1].join(), buf.data[1].slice(20, 60).join(), 'campioni'); eq(back.markers.map(m => m.pos).join(), '30', 'marcatori');
 });
 
-// I WAV a 16 e 24 bit restano identici, byte per byte, a quelli della versione 1.22.0.
-const FROZEN = { 16: 'f3144317bb951e01dd615a887d4055638aa95d951502c19022fdcf1c52bfe65e', 24: 'ba5edbab131655615b27a9be814b34e0a677a55e4ab61cc789cca8471dd8d877' };
-for (const bits of [16, 24]) await test(`${bits} bit identici alla 1.22.0`, async () => {
-  const h = createHash('sha256');
-  for (const ch of [1, 2]) for (const [, opt, ms] of cases) h.update(Buffer.from(await wavBlob(tone(ch, 101), bits, ms, 0, 101, opt).arrayBuffer()));
-  eq(h.digest('hex'), FROZEN[bits], 'impronta');
-});
+// I WAV a 16 e 24 bit restano identici, byte per byte, a quelli della versione 1.22.0. Fanno eccezione quelli con un
+// blocco bext dispari, che nella 1.22.0 non si rileggevano: qui si controllano blocchi e campioni.
+const FROZEN = { 16: '858a1dc08654da12e24f2413c34f989c29e7a6331315ed7799829ede4a070fc8', 24: 'c5571cd7f0d9b19d1b320183965ed900eb79e666eedeeb61331476c114bc5806' };
+const odd = opt => opt.bext?.codingHistory.length % 2 === 1;
+for (const bits of [16, 24]) {
+  await test(`${bits} bit identici alla 1.22.0`, async () => {
+    const h = createHash('sha256');
+    for (const ch of [1, 2]) for (const [, opt, ms] of cases) if (!odd(opt)) h.update(Buffer.from(await wavBlob(tone(ch, 101), bits, ms, 0, 101, opt).arrayBuffer()));
+    eq(h.digest('hex'), FROZEN[bits], 'impronta');
+  });
+  for (const ch of [1, 2]) for (const [name, opt, ms] of cases) if (odd(opt)) await test(`${bits} bit ${ch} can., ${name}`, async () => {
+    const file = await wavBlob(tone(ch, 101), bits, ms, 0, 101, opt).arrayBuffer(), v = new DataView(file);
+    eq(chunks(file).map(c => c.name).join(), [opt.rf64 && 'ds64', 'bext', 'fmt ', 'data', ...(ms.length ? ['cue ', 'LIST'] : [])].filter(Boolean).join(), 'blocchi');
+    eq(opt.rf64 ? Number(v.getBigUint64(20, true)) : v.getUint32(4, true), file.byteLength - 8, 'dimensione totale');
+    const back = readWav(file), plain = readWav(await wavBlob(tone(ch, 101), bits).arrayBuffer());
+    for (let c = 0; c < ch; c++) eq(back.buffer.data[c].join(), plain.buffer.data[c].join(), `campioni del canale ${c + 1}`);
+    eq(back.markers.map(m => m.pos + m.label).join(), ms.map(m => m.pos + m.label).join(), 'marcatori');
+  });
+}
 
 console.log(`WAV: ${done - fail} prove riuscite su ${done}`);
 process.exit(fail ? 1 : 0);
