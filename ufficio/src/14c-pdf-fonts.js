@@ -245,7 +245,7 @@ async function pdfFont(doc,dict){const key=(...a)=>doc.key(dict,...a),sub=(await
  const tu=await key('ToUnicode');let toUni=null;if(tu instanceof PdfStream)try{toUni=pdfCMap(await doc.stream(tu))}catch(e){doc.warn('mappa-del-testo-illeggibile',name)}else if(pdfIsName(tu,'Identity-H'))toUni={find:c=>[c,0]};
  let d=dict;if(sub==='Type0'){d=(await doc.list(await key('DescendantFonts')))[0]||await key('DescendantFonts');if(!(d instanceof PdfDict))d=new PdfDict()}
  const desc=await doc.key(d,'FontDescriptor'),flags=Number(await doc.key(desc,'Flags'))||0,file=await doc.key(desc,'FontFile','FontFile2','FontFile3');
- font.css=pdfSystemFont(name||(await doc.key(desc,'FontName'))?.name||'',flags);let broken=false;
+ font.css=pdfSystemFont(name||(await doc.key(desc,'FontName'))?.name||'',flags);font.bold=/bold|black|heavy|demi|medi(?!um)|cmb[xs]/i.test(name)||(flags&0x40000)>0||await doc.key(desc,'FontWeight')>=600;let broken=false;
  if(file instanceof PdfStream)try{font.face=pdfFontFile(await doc.stream(file),()=>doc.warn('glifo-illeggibile',name))}catch(e){broken=true;doc.warn('font-illeggibile',name)}
  const face=font.face,lost=()=>{if(!face&&!broken&&!font.css.std&&sub!=='Type3')doc.warn('font-sostituito',name.replace(/^[A-Z]{6}\+/,''))};
  const memo=new Map();

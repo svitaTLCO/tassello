@@ -168,6 +168,8 @@ function pdfJpegFix(b,transform){let p=0;while(p+3<b.length&&!(b[p]===255&&b[p+1
 // c è il canvas su cui si disegna adesso e (ox,oy) la sua posizione nella pagina: cambiano dentro gruppi e maschere.
 const PDF_STOP={stop:true};
 // Da che scostamento in poi due lettere sono parole diverse. Con le lettere spaziate una per una conta solo un vuoto più largo degli altri.
+// Una scritta sta fuori dal foglio se dentro non ne entra nemmeno mezza lettera, misurata a metà altezza.
+function pdfOff(d,z,h,edge){const l=Math.hypot(d[2],d[3])||1,x=d[4]+d[2]/l*h*.3,y=d[5]+d[3]/l*h*.3,X=z[0]-d[4],Y=z[1]-d[5];let a=0,b=1;for(const [p,v,e] of [[x,X,edge[0]],[y,Y,edge[1]]]){if(Math.abs(v)<1e-6){if(p<0||p>e)return true;continue}const s=-p/v,t=(e-p)/v;a=Math.max(a,Math.min(s,t));b=Math.min(b,Math.max(s,t))}const n=Math.hypot(X,Y);return (b-a)*n<Math.min(.5*h,.5*n)}
 function pdfGap(parts,f){const n=f.wide?2:1,k=f.wide?200:180,g=parts.filter(p=>typeof p==='number'&&p<-k).map(p=>-p).sort((a,b)=>a-b);return g.length>2&&parts.every(p=>!(p instanceof PdfStr)||p.bytes.length<=n)?g[g.length>>1]*1.6:k}
 // Arabo ed ebraico si disegnano da sinistra a destra, quindi i pezzi arrivano al contrario: si rimettono nell'ordine di lettura, con le forme normali delle lettere.
 const PDF_RTL=/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/,pdfPlainText=t=>/[\uFB00-\uFDFF\uFE70-\uFEFC]/.test(t)?t.replace(/[\uFB00-\uFDFF\uFE70-\uFEFC]+/g,x=>x.normalize('NFKC')):t;
@@ -364,15 +366,22 @@ class PdfPainter{
   // Lettere incorporate, riempite di un colore solo e senza maschere: matrice e colore si preparano una volta per scritta, poi cambia solo la posizione.
   const quiet=this.quiet,at=quiet?[]:null,face=f.face,fast=face&&!quiet&&!f.type3&&!up&&!this.off&&s.tr===0&&!s.fill.pattern&&!this.union&&!this.knock&&!this.piece&&!s.smask&&!this.soft,m0=A*t0,m1=A*t1,m2=S*t2,m3=S*t3,n=s.m,M=[m0*n[0]+m1*n[2],m0*n[1]+m1*n[3],m2*n[0]+m3*n[2],m2*n[1]+m3*n[3],0,0],F=face&&face.matrix,Z=fast&&pdfMul(F,M);let c=null;
   for(const p of parts){if(typeof p==='number'){if(p<-180&&last&&last!==' '&&p<-(gap||=pdfGap(parts,f))){out.push(last=' ');at?.push([len,len])}if(p>400)back++;if(up)go(0,-p*k);else go(-p*k*s.tz,0);if(last===' '&&at?.length)at.at(-1)[1]=len;continue}if(!(p instanceof PdfStr))continue;
-   for(const g of f.decode(p)){if(!from){from=pdfMul([s.size*(s.tz||.001),0,0,s.size,0,s.ts],this.tm);start=len}const extra=s.tc+(g.space?s.tw:0),tx=g.text||(g.space?' ':'');if(tx){out.push(last=tx);at?.push([len,len])}if(++this.signs>5e6){this.warn('pagina-troppo-complessa');throw PDF_STOP}if(++this.toil>255){this.toil=0;const w=this.pause();if(w)yield w}if(!tx&&(g.gid||!f.face)&&!(quiet?this.bare(f,g):f.face&&f.paths?.has(g.gid)&&!f.paths.get(g.gid).p)){this.lost++;this.lostName??=f.name}
+   for(const g of f.decode(p)){if(!from){from=pdfMul([s.size*(s.tz||.001),0,0,s.size,0,s.ts],this.tm);start=len}const extra=s.tc+(g.space?s.tw:0);let tx=g.text||(g.space?' ':'');if(tx){out.push(last=tx);at?.push([len,len])}if(++this.signs>5e6){this.warn('pagina-troppo-complessa');throw PDF_STOP}if(++this.toil>255){this.toil=0;const w=this.pause();if(w)yield w}if(!tx&&(g.gid||!f.face)){if(!(quiet?this.bare(f,g):f.face&&f.paths?.has(g.gid)&&!f.paths.get(g.gid).p)){this.lost++;this.lostName??=f.name}
+    // Un disegno vuoto e largo è uno spazio che il font non sa nominare.
+    else if(quiet&&last&&last!==' '&&g.width>120){tx=last=' ';out.push(tx);at.push([len,len])}}
     if(fast){const e=this.outline(f,g);if(e.p&&!s.fill.none){this.toil+=e.work;if(!c){if(s.op&&s.fill.mix)this.warn('sovrastampa');this.brush(M,s.ca);c=this.c;c.fillStyle=s.fill.css}const x=s.ts*t2+T[4],y=s.ts*t3+T[5];c.setTransform(Z[0],Z[1],Z[2],Z[3],F[4]*M[0]+F[5]*M[2]+(x*n[0]+y*n[2]+n[4])-this.ox,F[4]*M[1]+F[5]*M[3]+(x*n[1]+y*n[3]+n[5])-this.oy);c.fill(e.p,'nonzero')}}
     else if(!this.off&&!quiet){if(s.tk===false)this.unit++;const m=pdfMul([s.size*s.tz,0,0,s.size,0,s.ts],this.tm),r=this.glyph(f,g,pdfMul(up?pdfMul([1,0,0,1,-g.vx/1000,-g.vy/1000],m):m,s.m));if(r)yield r}
     if(up)go(0,g.wy*k+extra);else go((g.width*k+extra)*s.tz,0);end=len;if(tx&&at)at.at(-1)[1]=len}}
-  let text=back>out.length/2?out.join(''):pdfLogical(out,at);if(!text||this.off)return;len=end-start;if(/[\x00-\x1f]/.test(text))text=text.replace(/[\x00-\x1f]/g,' ');const page=pdfMul(pdfMul(from,s.m),this.back),one=pdfMul(pdfMul(this.lineOf(from,s),s.m),this.back);const t={text,matrix:page,width:Math.abs(len)*(up?Math.hypot(one[2],one[3]):Math.hypot(one[0],one[1]))},all=this.texts,high=Math.hypot(page[2],page[3]);
+  // Il grassetto finto può ripetere ogni lettera subito dopo, quasi nello stesso punto.
+  if(at)for(let i=at.length-1;i>0;i--)if(out[i]===out[i-1]&&out[i]!==' '&&Math.abs(at[i][0]-at[i-1][0])<.15*Math.abs(at[i][1]-at[i][0])){out.splice(i,1);at.splice(i,1);back--}
+  // Arabo scritto già nell'ordine di lettura, tornando indietro a ogni lettera: gli spazi si vedono solo dalle distanze.
+  const inverse=back>out.length/2;if(inverse&&at)for(let i=at.length-1;i>0;i--)if(out[i]!==' '&&out[i-1]!==' '&&PDF_RTL.test(out[i]+out[i-1])){const g=at[i-1][0]-at[i][1];if(g>.16*Math.abs(S)&&g<4*Math.abs(S)){out.splice(i,0,' ');at.splice(i,0,[at[i][1],at[i-1][0]])}}
+  let text=inverse?pdfPlainText(out.join('')):pdfLogical(out,at);if(!text||this.off)return;len=end-start;if(/[\x00-\x1f]/.test(text))text=text.replace(/[\x00-\x1f]/g,' ');const page=pdfMul(pdfMul(from,s.m),this.back),one=pdfMul(pdfMul(this.lineOf(from,s),s.m),this.back);const t={text,matrix:page,width:Math.abs(len)*(up?Math.hypot(one[2],one[3]):Math.hypot(one[0],one[1]))},all=this.texts,high=Math.hypot(page[2],page[3]);
   // Finto grassetto e ombre ripetono la stessa scritta quasi nello stesso punto: si tiene una volta sola.
-  for(let i=Math.max(0,all.length-8);i<all.length;i++)if(all[i].text===text&&Math.hypot(all[i].matrix[4]-page[4],all[i].matrix[5]-page[5])<high*.15)return;
+  // Una scritta ripetuta nello stesso punto (ombra, grassetto finto) vale una volta. Si tengono i posti nell'elenco: le scritte di un passaggio annullato non ci sono più.
+  const twin=(this.twins??=new Map()).get(text);if(twin){for(let i=Math.max(0,twin.length-50);i<twin.length;i++){const o=all[twin[i]];if(o?.text===text&&Math.hypot(o.matrix[4]-page[4],o.matrix[5]-page[5])<high*.15)return}twin.push(all.length)}else this.twins.set(text,[all.length]);
   const d=pdfMul(from,s.m),e=this.tm,z=pdfPoint(s.m,e[4],e[5]),r=pdfScaleOf(d)+1,b=[Math.min(d[4],z[0])-r,Math.min(d[5],z[1])-r,Math.max(d[4],z[0])+r,Math.max(d[5],z[1])+r],v=pdfMeet(b,this.soft||this.ox||this.oy?b:s.box);
-  if(s.tr%4===3)t.hidden=true;if(v[0]>=v[2]||v[1]>=v[3]||this.edge&&(b[2]<=0||b[3]<=0||b[0]>=this.edge[0]||b[1]>=this.edge[1]))t.outside=true;if(up)t.vertical=true;if(this.art)t.artifact=true;if(at)this.place(t,out,at,start,len);all.push(t)}
+  if(s.tr%4===3)t.hidden=true;if(v[0]>=v[2]||v[1]>=v[3]||this.edge&&pdfOff(d,z,r-1,this.edge))t.outside=true;if(up)t.vertical=true;if(this.art)t.artifact=true;if(at)this.place(t,out,at,start,len);all.push(t)}
  lineOf(from,s){const x=s.size*s.tz||1,y=s.size||1;return [from[0]/x,from[1]/x,from[2]/y,from[3]/y,0,0]}
  glyph(f,g,m){if(f.type3)return this.s.tr===3?null:this.type3(f,g,m);const mode=this.s.tr&3,fill=mode===0||mode===2,stroke=mode===1||mode===2,clip=this.s.tr>3;if(mode===3&&!clip)return;
   if(!f.face)return this.sysGlyph(f,g,m,fill,stroke);
@@ -559,19 +568,19 @@ const PDF_STILL={moveTo(){},lineTo(){},bezierCurveTo(){},rect(){},closePath(){},
 // Una tela che non c'è. Solo i campi con un font di sistema chiedono una misura: allora serve quella vera.
 const pdfBlind=()=>({save(){},restore(){},setTransform(){},font:'',measureText(t){if(!globalThis.document)return {width:50*t.length};const c=this.real??=pdfCanvas(1,1).getContext('2d');c.font=this.font;return c.measureText(t)}});
 class PdfReader extends PdfPainter{
- quiet=true;tagged=null;bared=0;photo=0;
+ quiet=true;tagged=null;bared=0;photo=0;shots=0;
  show(parts){return this.spell(parts)}
  flush(){}brush(){}device(){}space(){}color(){}shade(){}tile(){}endText(){}softMask(){return null}inkGroup(){}usual(){return null}
  paint(){this.painted()}
  clipTo(p,rule,m,b){this.s.box=pdfMeet(this.s.box,b)}
  // Quanta parte della pagina è coperta da immagini: serve a riconoscere una scansione.
- image(){if(this.off)return;const b=pdfMeet(pdfBounds(this.s.m,[0,0,1,1]),this.s.box),a=(b[2]-b[0])*(b[3]-b[1]);if(b[2]>b[0]&&b[3]>b[1])this.photo+=a}
+ image(){if(this.off)return;const b=pdfMeet(pdfBounds(this.s.m,[0,0,1,1]),this.s.box),a=(b[2]-b[0])*(b[3]-b[1]);if(b[2]>b[0]&&b[3]>b[1]){this.photo+=a;if(a>this.edge[0]*this.edge[1]*.002)this.shots++}}
  group(box,fn){return fn()}layered(box,a,fn){return fn()}blends(){return false}
  // Una lettera senza testo conta come persa, se non è un disegno vuoto.
  bare(f,g){if(!f.face)return false;const all=f.empty??=new Map();let e=all.get(g.gid);if(e===undefined){if(this.bared>2e6)return false;const n=pdfTry(()=>f.face.glyph(g.gid),[]).length;this.bared+=n;this.toil+=n>>4;all.set(g.gid,e=!n)}return e}
  // at è già nell'ordine di lettura, come out: una legatura divide il suo posto fra le sue lettere.
  place(t,out,at,start,len){const k=t.width/(len||1),s=new Float32Array(2*t.text.length);let n=0;for(let i=0;i<out.length;i++){const m=pdfPlainText(out[i]).length,a=at[i][0]-start,w=(at[i][1]-at[i][0])/m;for(let j=0;j<m&&n<s.length;j++){s[n++]=(a+j*w)*k;s[n++]=(a+(j+1)*w)*k}}
-  if(n===s.length)t.steps=s;if(/bold|black|heavy|demi/i.test(this.s.font.name))t.bold=true;const g=this.tagged;if(g){if(g.id>=0)t.mcid=g.id;if(g.form>=0)t.form=g.form;if(g.lang)t.lang=g.lang}}
+  if(n===s.length)t.steps=s;if(this.s.font.bold)t.bold=true;const g=this.tagged;if(g){if(g.id>=0)t.mcid=g.id;if(g.form>=0)t.form=g.form;if(g.lang)t.lang=g.lang}}
  tag(name,o){const was=this.tagged,r=super.tag(name,o),k=this.marks.at(-1);k.was=was;const set=d=>{if(!(d instanceof PdfDict))return;const id=d.get('MCID'),l=d.get('Lang');if(id>=0||l instanceof PdfStr)this.tagged={id:id>=0?id:was?.id,form:id>=0?this.where:was?.form,lang:l instanceof PdfStr?pdfText(l):was?.lang}};
   if(o instanceof PdfName)return (async()=>{await r;set(await this.doc.key(await this.doc.key(this.res,'Properties'),o.name))})();set(o);return r}
  unmark(){const k=this.marks.at(-1);super.unmark();if(k?.was!==undefined)this.tagged=k.was}
@@ -602,4 +611,4 @@ async function pdfGo(doc,page,p,{scale,signal,yieldMs,annots,area,first,turn=0})
  catch(e){if(e!==PDF_STOP)throw e}
  finally{try{if(p.open){p.extra=0;p.floor=0;p.flush();while(p.stack.length)p.restore();ctx.restore()}}finally{doc.ears.delete(said);if(doc.pictures)pdfEvict(doc.pictures,null,pdfBig,8e6);doc.page=null;free()}}
  if(p.lost>p.signs*.01){doc.page=n;doc.ears.add(said);doc.warn('testo-non-leggibile',p.lostName);doc.ears.delete(said);doc.page=null}
- if(said.length>=200)said.push(['troppi-avvisi','']);return {warnings:said.map(([code,detail])=>pdfNote(code,detail,n)),texts:p.texts,...p.quiet&&{photo:Math.min(1,p.photo/((p.edge[0]||1)*(p.edge[1]||1))),lost:p.signs?p.lost/p.signs:0}}}
+ if(said.length>=200)said.push(['troppi-avvisi','']);return {warnings:said.map(([code,detail])=>pdfNote(code,detail,n)),texts:p.texts,...p.quiet&&{shots:p.shots,photo:Math.min(1,p.photo/((p.edge[0]||1)*(p.edge[1]||1))),lost:p.signs?p.lost/p.signs:0}}}
