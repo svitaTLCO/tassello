@@ -19,6 +19,16 @@ def('wxp','File',[
  ['new','Nuovo file','new','Ctrl+Alt+N',{g:1,short:'Nuovo'}],
  ['print','Stampa o salva come PDF','print','Ctrl+P',{g:1,short:'Stampa / PDF'}]]);
 def('d','File',[['pdCopy','Scarica una copia del PDF','export','Ctrl+S',{g:1,short:'Scarica copia'}]]);
+def('d','Pagine',[
+ ['pdGoto','Vai alla pagina','goto','Ctrl+G',{short:'Vai alla pagina'}],
+ ['pdNext','Pagina successiva','down','',{short:'Pagina dopo'}],
+ ['pdPrev','Pagina precedente','up','',{short:'Pagina prima'}],
+ ['pdFirst','Prima pagina','front','',{short:'Prima pagina'}],
+ ['pdLast','Ultima pagina','back','',{short:'Ultima pagina'}],
+ ['pdFitWidth','Adatta alla larghezza','autofit','',{short:'Larghezza'}],
+ ['pdFitPage','Pagina intera nella vista','zoomFit','',{short:'Pagina intera'}],
+ ['pdTurnRight','Ruota la vista a destra','rotR','',{short:'Ruota a destra'}],
+ ['pdTurnLeft','Ruota la vista a sinistra','rotL','',{short:'Ruota a sinistra'}]]);
 def('w','File',[['exportHtml','Esporta come pagina HTML','export','',{short:'Esporta HTML'}]]);
 def('x','File',[['exportCSV','Esporta il foglio in CSV','export','',{short:'Esporta CSV'}],['importCSV','Importa un file CSV','import','',{short:'Importa CSV'}]]);
 def('wxpd','Generale',[
@@ -33,10 +43,11 @@ def('wxpd','Generale',[
  ['switchPdf','Passa a PDF','t:P','Ctrl+Alt+P',{g:1}],
  ['themeDark','Tema scuro','moon','',{short:'Tema scuro',toggle:()=>prefs.theme==='dark'}],
  ['contrast','Contrasto elevato','contrast','',{short:'Contrasto elevato',toggle:()=>prefs.contrast}]]);
-def('wxp','Generale',[
+def('wxpd','Generale',[
  ['zoomUp','Aumenta zoom','zoomIn','',{short:'Zoom avanti'}],
  ['zoomDown','Riduci zoom','zoomOut','',{short:'Zoom indietro'}],
- ['zoomReset','Zoom al 100%','t:1:1','',{short:'100%'}],
+ ['zoomReset','Zoom al 100%','t:1:1','',{short:'100%'}]]);
+def('wxp','Generale',[
  ['undo','Annulla','undo','Ctrl+Z',{short:'Annulla'}],
  ['redo','Ripeti','redo','Ctrl+Y / Ctrl+Maiusc+Z',{short:'Ripeti'}]]);
 def('wx','Generale',[

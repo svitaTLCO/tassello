@@ -69,6 +69,8 @@ export async function ufficio({ width = 1280, height = 860, scale = 1 } = {}) {
         await send('Input.dispatchKeyEvent', { type: one && !(modifiers & 7) || k === 'Enter' ? 'keyDown' : 'rawKeyDown', ...p, ...(one && !(modifiers & 7) ? { text: k } : k === 'Enter' ? { text: '\r' } : {}) }); await send('Input.dispatchKeyEvent', { type: 'keyUp', ...p }); },
       async type(t) { await send('Input.insertText', { text: t }); },
       async click(x, y, n = 1) { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: n }); },
+      async wheel(x, y, dx, dy, modifiers = 0) { await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: dx, deltaY: dy, modifiers }); },
+      async resize(width, height, scale = s) { await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: touch }); await wait(80); },
       // Ciò che lo screen reader ha sentito finora, e poi si ricomincia da capo.
       async said(ms = 160) { await wait(ms); return evaluate(`return window.detti.splice(0)`); },
       shot: async to => fs.writeFileSync(to, Buffer.from((await send('Page.captureScreenshot')).data, 'base64')),

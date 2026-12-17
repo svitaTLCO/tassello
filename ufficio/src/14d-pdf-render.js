@@ -9,9 +9,9 @@ const pdfClamp=(v,a,b)=>v>a?v<b?v:b:a;
 // Il rettangolo che contiene un riquadro trasformato.
 function pdfBounds(m,b){const A=m[0]*b[0],B=m[0]*b[2],C=m[2]*b[1],D=m[2]*b[3],E=m[1]*b[0],G=m[1]*b[2],H=m[3]*b[1],I=m[3]*b[3],e=m[4],f=m[5],p=A+C+e,q=B+C+e,r=B+D+e,s=A+D+e,t=E+H+f,u=G+H+f,v=G+I+f,w=E+I+f;return [Math.min(p,q,r,s),Math.min(t,u,v,w),Math.max(p,q,r,s),Math.max(t,u,v,w)]}
 const pdfMeet=(a,b)=>[Math.max(a[0],b[0]),Math.max(a[1],b[1]),Math.min(a[2],b[2]),Math.min(a[3],b[3])];
-// Misure e matrice di una pagina alla scala chiesta, già girata. Una pagina enorme si riduce: scale dice la scala vera; con whole falso no, perché se ne disegna solo un riquadro.
-function pdfViewport(page,scale=1,whole=true){const [x0,y0,x1,y1]=page.box,w=x1-x0,h=y1-y0,max=page.limit||PDF_LIMITS.canvas;if(page.unit>0&&page.unit<1e4)scale*=page.unit;const want=scale;let s=whole?Math.min(scale,Math.sqrt(max/(w*h)),16384/w,16384/h):scale;
- const r=page.rotate,m=r===90?[0,s,s,0,-y0*s,-x0*s]:r===180?[-s,0,0,s,x1*s,-y0*s]:r===270?[0,-s,-s,0,y1*s,x1*s]:[s,0,0,-s,-x0*s,y1*s];return {w:(r%180?h:w)*s,h:(r%180?w:h)*s,matrix:m,scale:s,cut:s<want*.999}}
+// Misure e matrice di una pagina alla scala chiesta, già girata. Una pagina enorme si riduce: scale dice la scala vera; con whole falso no, perché se ne disegna solo un riquadro. turn gira la vista, oltre alla rotazione scritta nel PDF.
+function pdfViewport(page,scale=1,whole=true,turn=0){const [x0,y0,x1,y1]=page.box,w=x1-x0,h=y1-y0,max=page.limit||PDF_LIMITS.canvas;if(page.unit>0&&page.unit<1e4)scale*=page.unit;const want=scale;let s=whole?Math.min(scale,Math.sqrt(max/(w*h)),16384/w,16384/h):scale;
+ const r=(page.rotate+turn+360)%360,m=r===90?[0,s,s,0,-y0*s,-x0*s]:r===180?[-s,0,0,s,x1*s,-y0*s]:r===270?[0,-s,-s,0,y1*s,x1*s]:[s,0,0,-s,-x0*s,y1*s];return {w:(r%180?h:w)*s,h:(r%180?w:h)*s,matrix:m,scale:s,cut:s<want*.999}}
 
 // Funzioni: fn(ingressi) -> uscite. Una funzione rovinata dà zeri, con avviso.
 // Le funzioni si tengono in memoria. Quelle che si richiamano in cerchio, troppo annidate o con troppi ingressi non si calcolano.
@@ -582,20 +582,20 @@ async function pdfTurn(doc,signal,first){if(doc.closed)throw pdfError('chiuso','
 // Disegna una pagina su un canvas grande come pdfViewport(page,scale). Le pagine di un documento si disegnano una alla volta.
 // area [x,y,larghezza,altezza], in punti interi della pagina ingrandita, ne disegna solo un riquadro, su un canvas di quella misura.
 // Restituisce gli avvisi della pagina e i testi nell'ordine di disegno, con matrice e larghezza in punti della pagina.
-async function pdfRender(doc,page,ctx,{scale=1,signal=null,makePath=()=>new Path2D(),makeCanvas=(w,h)=>pdfCanvas(w,h,scale),yieldMs=12,annots=true,area=null,first=false}={}){
+async function pdfRender(doc,page,ctx,{scale=1,signal=null,makePath=()=>new Path2D(),makeCanvas=(w,h)=>pdfCanvas(w,h,scale),yieldMs=12,annots=true,area=null,first=false,turn=0}={}){
  if(!doc.closed&&typeof page==='number')page=doc.pages[page];if(!doc.closed&&!page?.box)throw pdfError('pagina-mancante','Questa pagina non esiste');if(!ctx)throw pdfError('tela-mancante','Il browser non ha dato lo spazio per disegnare');if(!(scale>0&&scale<1e5))throw pdfError('scala-non-valida','Ingrandimento non valido');
  if(area&&!(area.length===4&&area.every(Number.isInteger)&&area[2]>0&&area[3]>0&&area[2]<=16384&&area[3]<=16384&&area[2]*area[3]<=doc.limits.canvas))throw pdfError('riquadro-non-valido','Riquadro non valido');
- return pdfGo(doc,page,new PdfPainter(doc,ctx,{signal,makePath,makeCanvas}),{scale,signal,yieldMs,annots,area,first})}
+ return pdfGo(doc,page,new PdfPainter(doc,ctx,{signal,makePath,makeCanvas}),{scale,signal,yieldMs,annots,area,first,turn})}
 async function pdfPageText(doc,page,{signal=null,yieldMs=12,annots=true,first=false}={}){if(!doc.closed&&typeof page==='number')page=doc.pages[page];if(!doc.closed&&!page?.box)throw pdfError('pagina-mancante','Questa pagina non esiste');
  return pdfGo(doc,page,new PdfReader(doc,pdfBlind(),{signal,makePath:()=>PDF_STILL,makeCanvas:null}),{scale:1,signal,yieldMs,annots,first})}
-async function pdfGo(doc,page,p,{scale,signal,yieldMs,annots,area,first}){const free=await pdfTurn(doc,signal,first),ctx=p.c,said=[];
- let n=-1;try{doc.used=doc.sheets=0;doc.beat=yieldMs;doc.turn=performance.now();doc.ears.add(said);n=doc.pages.indexOf(page);const view=pdfViewport(page,scale,!area),W=Math.ceil(view.w),H=Math.ceil(view.h),[X,Y,w,h]=area||[0,0,W,H],m=area?pdfMul(view.matrix,[1,0,0,1,-X,-Y]):view.matrix;p.pictures=doc.pictures??=new Map();doc.page=n;ctx.save();p.open=true;if(!p.quiet)await pdfOutput(doc);
+async function pdfGo(doc,page,p,{scale,signal,yieldMs,annots,area,first,turn=0}){const free=await pdfTurn(doc,signal,first),ctx=p.c,said=[];
+ let n=-1;try{doc.used=doc.sheets=0;doc.beat=yieldMs;doc.turn=performance.now();doc.ears.add(said);n=doc.pages.indexOf(page);const view=pdfViewport(page,scale,!area,turn),W=Math.ceil(view.w),H=Math.ceil(view.h),[X,Y,w,h]=area||[0,0,W,H],m=area?pdfMul(view.matrix,[1,0,0,1,-X,-Y]):view.matrix;p.pictures=doc.pictures??=new Map();doc.page=n;ctx.save();p.open=true;if(!p.quiet)await pdfOutput(doc);
  await p.pause();if(view.cut&&!p.quiet)doc.warn('pagina-ridotta');p.back=pdfInverse(m);p.view0=m;p.edge=[W-X,H-Y];p.start(m,[0,0,w,h]);if(!p.quiet){ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.fillStyle='rgb(255,255,255)';ctx.fillRect(0,0,w,h)}
   // I contenuti sono uno o più flussi: insieme fanno un testo solo, e un comando può cominciare in uno e finire nell'altro.
   const c=await doc.get(page.dict.get('Contents')),sink=new PdfSink(Math.min(doc.limits.stream,64e6));if(c==null&&page.dict.get('Contents') instanceof PdfRef)doc.warn('contenuto-mancante');for(const x of Array.isArray(c)?c:[c]){await p.pause();try{const st=await doc.get(x);if(st instanceof PdfStream)sink.add(await doc.stream(st));else if(x!=null)doc.warn('contenuto-mancante')}catch(e){doc.warn('contenuto-mancante')}sink.put(10);if(sink.full)break}if(sink.full)doc.warn('flusso-troppo-grande');
   // La pagina è un gruppo isolato: le fusioni non devono vedere il foglio bianco.
   const pg=await doc.key(page.dict,'Group'),K=await doc.key(pg,'K')===true;await p.inkGroup(pg,page.resources);
-  const go=async()=>{try{if(K)p.knock={below:null};await p.run(sink.bytes(),page.resources)}catch(e){if(e!==PDF_STOP)throw e}if(K){p.extra=0;while(p.stack.length>p.floor)p.restore();p.flush();p.knock=null}if(annots){let l=await doc.get(page.dict.get('Annots'));if(l?.length>5e4){doc.warn('pagina-troppo-complessa');l=l.slice(0,5e4)}await p.notes(await doc.list(l),[0,0,w,h],page.rotate)}};await (K||await p.blends(page.resources,/^(Normal|Compatible|Multiply|Darken)$/)?p.group(p.s.box,go,1,'source-over'):go())}
+  const go=async()=>{try{if(K)p.knock={below:null};await p.run(sink.bytes(),page.resources)}catch(e){if(e!==PDF_STOP)throw e}if(K){p.extra=0;while(p.stack.length>p.floor)p.restore();p.flush();p.knock=null}if(annots){let l=await doc.get(page.dict.get('Annots'));if(l?.length>5e4){doc.warn('pagina-troppo-complessa');l=l.slice(0,5e4)}await p.notes(await doc.list(l),[0,0,w,h],(page.rotate+turn+360)%360)}};await (K||await p.blends(page.resources,/^(Normal|Compatible|Multiply|Darken)$/)?p.group(p.s.box,go,1,'source-over'):go())}
  catch(e){if(e!==PDF_STOP)throw e}
  finally{try{if(p.open){p.extra=0;p.floor=0;p.flush();while(p.stack.length)p.restore();ctx.restore()}}finally{doc.ears.delete(said);if(doc.pictures)pdfEvict(doc.pictures,null,pdfBig,8e6);doc.page=null;free()}}
  if(p.lost>p.signs*.01){doc.page=n;doc.ears.add(said);doc.warn('testo-non-leggibile',p.lostName);doc.ears.delete(said);doc.page=null}

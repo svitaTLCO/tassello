@@ -54,6 +54,63 @@ prova('ogni comando del registro, in PDF, non tocca le altre app e non fa errori
     const lost = await a.eval(`return Object.values(C).filter(c=>c.modes.includes('d')&&!c.native&&!PDF_ACTIONS[c.id]&&!ALL_APPS.has(c.id)).map(c=>c.id)`); eq(lost, []); }
 });
 prova('la copia scaricata è identica all’originale', async a => { const b = rosso(); await a.open(b, 'orig.pdf'); eq(await a.eval(`let got=null;const was=URL.createObjectURL;URL.createObjectURL=x=>{got=x;return was(x)};HTMLAnchorElement.prototype.click=function(){window.nome=this.download};handleAction('pdCopy');await new Promise(r=>setTimeout(r,50));URL.createObjectURL=was;const u=new Uint8Array(await got.arrayBuffer());return [window.nome,u.length,u.every((x,i)=>x===Pv.bytes[i]),got.type]`), ['orig.pdf', b.length, true, 'application/pdf']); });
+// Le pagine a schermo.
+const molte = n => { const o = { 1: '<</Type/Catalog/Pages 2 0 R>>', 2: `<</Type/Pages/MediaBox[0 0 595 842]/Resources<<>>/Count ${n}/Kids[${Array.from({ length: n }, (_, i) => `${10 + i} 0 R`).join(' ')}]>>`, 3: { s: '1 0 0 rg 0 0 595 842 re f' }, 4: { s: '0 0 1 rg 0 0 595 842 re f' } }; for (let i = 0; i < n; i++) o[10 + i] = `<</Type/Page/Parent 2 0 R/Contents ${i % 2 ? 4 : 3} 0 R>>`; return makePdf(o); };
+const FERMA = `!Pv.pumping&&!Pv.timer`, TELE = `const l=[...document.querySelectorAll('#pdfPages canvas')];return {pagine:new Set(l.map(c=>c.parentNode)).size,punti:l.reduce((a,c)=>a+c.width*c.height,0),lato:Math.max(0,...l.map(c=>Math.max(c.width,c.height)))}`;
+// Il punto del PDF (pagina, x, y) che sta al centro della vista, e dove sta a schermo un punto del PDF.
+const DOVE = `const b=$('pdfScroll').getBoundingClientRect(),p=$('pdfPages').children[arg[0]].getBoundingClientRect(),page=Pv.doc.pages[arg[0]],v=pdfViewport(page,p.width/pdfViewport(page,1,false,Pv.turn).w,false,Pv.turn),m=v.matrix;return [p.left-b.left+m[0]*arg[1]+m[2]*arg[2]+m[4],p.top-b.top+m[1]*arg[1]+m[3]*arg[2]+m[5],$('pdfScroll').clientWidth/2,$('pdfScroll').clientHeight/2]`;
+prova('2000 pagine: si apre subito e la memoria non cresce', async a => {
+  const b = molte(2000); await a.eval(`window.t0=0;$('fileInput').addEventListener('change',()=>{window.t0=performance.now();const i=setInterval(()=>{if(Pv.ready){clearInterval(i);window.t1=performance.now()-window.t0}},5)},true);return 1`);
+  await a.open(b, 'lungo.pdf'); await wait(60); const t = await a.eval('window.t1'); ok(t < 1000, `prima pagina dopo ${t} ms`);
+  eq(await a.eval(`$('pdfPages').children.length`), 2000);
+  const max = await a.eval(`let worst=[0,0];const seen=()=>{const l=[...document.querySelectorAll('#pdfPages canvas')];worst=[Math.max(worst[0],new Set(l.map(c=>c.parentNode)).size),Math.max(worst[1],l.reduce((a,c)=>a+c.width*c.height,0))]};for(let i=0;i<200;i++){pdfGoTo(i*7919%2000);await new Promise(r=>setTimeout(r,i%5?4:60));seen()}return worst`);
+  ok(max[0] <= 5 && max[1] < 96e6, `tele ${max}`); await a.eval(`pdfGoTo(1001)`); await a.until(FERMA); eq(await a.eval(`[Pv.page,$('pdfPageNo').value]`), [1001, '1002']);
+  eq(await a.eval(`const c=$('pdfPages').children[1001].querySelector('canvas');return [...c.getContext('2d').getImageData(9,9,1,1).data].slice(0,3)`), [0, 0, 255]);
+});
+prova('30.000 pagine: anche al massimo zoom si arriva all’ultima', async a => {
+  await a.open(molte(30000), 'enorme.pdf'); await a.eval(`pdfZoom(4)`); await a.eval(`runCommand('pdLast')`); await wait(150); await a.until(FERMA, 15000);
+  ok(await a.eval(`const s=$('pdfScroll'),r=$('pdfPages').lastChild.getBoundingClientRect(),b=s.getBoundingClientRect();return Pv.page===29999&&r.top<b.bottom&&r.bottom>b.top&&r.height>50&&!!$('pdfPages').lastChild.querySelector('canvas')`), 'l’ultima pagina non si raggiunge');
+  const t = await a.eval(`const t=performance.now();pdfZoom(.5);const u=performance.now();pdfGoTo(15000);return [u-t,performance.now()-u]`); ok(t[0] < 700 && t[1] < 200, 'lento: ' + t);
+});
+prova('al 400% su uno schermo a doppia densità le linee restano nitide', async a => {
+  await a.open(makePdf(onePage('.25 w 297.5 0 m 297.5 842 l 0 421 m 595 421 l S', '', {}, '/MediaBox[0 0 595 842]')), 'linee.pdf'); await a.eval(`pdfZoom(4)`); await wait(250); await a.until(FERMA);
+  const r = await a.eval(`const b=$('pdfScroll').getBoundingClientRect(),x=b.left+$('pdfScroll').clientWidth/2,y=b.top+$('pdfScroll').clientHeight/2-40,l=[...document.querySelectorAll('#pdfPages canvas')].filter(c=>{const r=c.getBoundingClientRect();return r.left<x-30&&r.right>x+30&&r.top<y&&r.bottom>y}),c=l.at(-1),k=c.getBoundingClientRect(),d=c.getContext('2d').getImageData(Math.round((x-k.left)*2)-40,Math.round((y-k.top)*2),80,1).data,g=[];for(let i=0;i<80;i++)g.push(d[4*i]);return {g,scala:c.width/k.width,note:Object.values(Pv.notes).flat().map(n=>n.code)}`);
+  eq(r.scala, 2); eq(r.note, []); const dark = r.g.filter(v => v < 60).length, soft = r.g.filter(v => v >= 60 && v < 250).length; ok(dark >= 2 && dark <= 3 && soft <= 2, 'linea sfocata: ' + r.g.filter(v => v < 250)); const t = await a.eval(TELE); ok(t.punti < 96e6 && t.lato <= 16384, JSON.stringify(t));
+}, { scale: 2 });
+prova('zoom, rotazione e finestra nuova non perdono il punto che si stava guardando', async a => {
+  await a.open(makePdf(pages([{ c: '1 0 0' }, { c: '0 1 0', box: '0 0 842 595' }, { c: '0 0 1' }, { c: '1 1 0' }])), 'punto.pdf');
+  for (const [pg, x, y] of [[1, 421, 290], [2, 150, 250]]) { await a.eval(`const f=async()=>{${DOVE}};const [X,Y,cx,cy]=await f();$('pdfScroll').scrollTop+=Y-cy;$('pdfScroll').scrollLeft+=X-cx;return 1`, [pg, x, y]); await wait(80); const same = async why => { await wait(60); const p = await a.eval(DOVE, [pg, x, y]); ok(Math.abs(p[1] - p[3]) <= 4, `${why}, in verticale: ${p}`); return p; }, side = p => ok(Math.abs(p[0] - p[2]) <= 4, 'in orizzontale: ' + p);
+    await same('inizio'); await a.eval(`pdfZoom(3)`); await same('zoom 3'); await a.eval(`pdfZoom(1.5)`); await same('zoom 1,5'); await a.eval(`pdfRotate(90)`); await same('a destra'); await a.eval(`pdfRotate(-90)`); await same('a sinistra'); await a.resize(900, 700); await same('finestra'); await a.resize(1280, 860); await same('finestra di prima'); await a.eval(`pdfZoom(1)`); }
+  await a.eval(`setMode('word')`); await a.eval(`setMode('pdf')`); const p = await a.eval(DOVE, [2, 150, 250]); ok(Math.abs(p[1] - p[3]) <= 4, 'tornando da Testo: ' + p);
+});
+prova('lo zoom con la rotella tiene fermo il punto sotto il puntatore', async a => {
+  await a.open(makePdf(pages([{ c: '1 0 0' }, { c: '0 1 0' }])), 'rotella.pdf'); await a.eval(`pdfZoom(3.5)`); await a.eval(`$('pdfScroll').scrollLeft=90`); const q = await a.eval(`const b=$('pdfScroll').getBoundingClientRect();return [b.left+200,b.top+150,b.left,b.top]`), at = `const p=$('pdfPages').children[0].getBoundingClientRect();return [(arg[0]-p.left)/p.width,(arg[1]-p.top)/p.height,Pv.zoom]`;
+  const was = await a.eval(at, q); await a.wheel(q[0], q[1], 0, -60, 2); await wait(120); const now = await a.eval(at, q); ok(now[2] > 3.6, 'zoom fermo a ' + now[2]); ok(Math.abs(now[1] - was[1]) < .004 && Math.abs(now[0] - was[0]) < .004, `${was} → ${now}`);
+});
+prova('pagine di misure e rotazioni diverse', async a => {
+  await a.open(makePdf(pages([{ c: '1 0 0', box: '0 0 300 400' }, { c: '0 1 0', box: '0 0 300 400', more: '/Rotate 90' }, { c: '0 0 1', box: '50 50 250 150' }, { c: '1 1 0', box: '0 0 100 100', more: '/UserUnit 2' }])), 'misure.pdf'); await a.eval(`pdfZoom(.75)`); await a.until(FERMA);
+  eq(await a.eval(`[...$('pdfPages').children].map(p=>[p.getBoundingClientRect().width,p.getBoundingClientRect().height].map(Math.round))`), [[300, 400], [400, 300], [200, 100], [200, 200]]); await a.eval(`pdfRotate(90)`); eq(await a.eval(`[...$('pdfPages').children].map(p=>[p.getBoundingClientRect().width,p.getBoundingClientRect().height].map(Math.round))`), [[400, 300], [300, 400], [100, 200], [200, 200]]);
+});
+prova('scorrendo in fretta si disegna per prima la pagina su cui ci si ferma', async a => {
+  const heavy = '1 0 0 rg ' + '0 0 300 300 re f 10 10 200 200 re f '.repeat(3000), n = 120, o = pages(Array.from({ length: n }, () => ({ c: '1 0 0' }))); for (const k in o) if (o[k]?.s) o[k] = { s: heavy };
+  await a.open(makePdf(o), 'svelto.pdf'); await a.until(FERMA);
+  const r = await a.eval(`const g=[],m=new MutationObserver(l=>{for(const x of l)for(const c of x.addedNodes)if(c.tagName==='CANVAS')g.push([[...$('pdfPages').children].indexOf(c.parentNode),stop])});let stop=false;m.observe($('pdfPages'),{childList:true,subtree:true});const s=$('pdfScroll'),P=$('pdfPages').children;for(let i=3;i<=90;i++){s.scrollTop=P[i].offsetTop-8;await new Promise(r=>requestAnimationFrame(r))}stop=true;while(Pv.pumping||Pv.timer||!P[90].querySelector('canvas'))await new Promise(r=>setTimeout(r,20));await new Promise(r=>setTimeout(r,200));m.disconnect();return g`);
+  eq(r.filter(x => x[1])[0][0], 90); ok(r.filter(x => !x[1]).length < 30, `disegnate ${r.length} pagine per strada`);
+});
+prova('ostile: pagina enorme e pagina invisibile', async a => {
+  await a.open(makePdf(pages([{ c: '1 0 0', box: '0 0 14400 14400' }, { c: '0 1 0', box: '0 0 .02 .02' }, { c: '0 0 1' }, { c: '0 0 1', box: '0 0 14400 3' }])), 'strane.pdf');
+  for (const z of [4, .25, 1]) for (const p of [0, 1, 3, 2]) { await a.eval(`pdfZoom(arg[0]),pdfGoTo(arg[1])`, [z, p]); await wait(200); await a.until(FERMA, 15000); const t = await a.eval(TELE); ok(t.lato <= 16384 && t.punti < 96e6, `${z} ${p} ${JSON.stringify(t)}`); }
+  for (const f of ['width', 'page']) for (const p of [1, 3, 0]) { await a.eval(`pdfGoTo(arg[1]),pdfZoom(arg[0])`, [f, p]); await wait(150); await a.until(FERMA, 15000); ok(await a.eval(`Pv.zoom>=.05&&Pv.zoom<=8`)); }
+}, { scale: 2 });
+prova('comandi di pagina: barra, tasti, numero scritto e annunci', async a => {
+  await a.open(makePdf(pages([{ c: '1 0 0' }, { c: '0 1 0' }, { c: '0 0 1' }])), 'tre.pdf'); await a.said(400); const page = () => a.eval('Pv.page+1');
+  await a.eval(`runCommand('pdNext')`); eq(await page(), 2); eq(await a.said(500), ['Pagina 2 di 3']); await a.eval(`runCommand('pdLast')`); eq(await page(), 3); await a.said(500); await a.eval(`runCommand('pdNext')`); eq(await a.said(500), ['Pagina 3 di 3, l’ultima']);
+  await a.eval(`runCommand('pdFirst')`); await a.said(400); await a.eval(`runCommand('pdPrev')`); eq(await a.said(500), ['Pagina 1 di 3, la prima']);
+  await a.key('Ctrl+g'); eq(await a.eval(`document.activeElement.id`), 'pdfPageNo'); await a.eval(`document.activeElement.value='3'`); await a.key('Enter'); eq(await page(), 3); eq(await a.eval(`document.activeElement.id`), 'pdfScroll'); eq(await a.said(500), ['Pagina 3 di 3']);
+  for (const v of ['99', 'x', '']) { await a.key('Ctrl+g'); await a.eval(`document.activeElement.value=arg`, v); await a.key('Enter'); eq(await page(), 3); ok((await a.said(500)).some(t => /da 1 a 3/.test(t)), 'manca la spiegazione'); eq(await a.eval(`document.activeElement.id`), 'pdfPageNo'); await a.key('Escape'); eq(await a.eval(`[document.activeElement.id,$('pdfPageNo').value]`), ['pdfScroll', '3']); }
+  await a.eval(`runCommand('zoomUp')`); ok((await a.said(400)).some(t => /^Zoom \d+%$/.test(t))); await a.eval(`runCommand('pdFitPage')`); ok(await a.eval(`const p=$('pdfPages').children[Pv.page].getBoundingClientRect(),s=$('pdfScroll');return p.height<=s.clientHeight&&p.width<=s.clientWidth`)); await a.eval(`runCommand('pdFitWidth')`); ok(await a.eval(`const p=$('pdfPages').children[Pv.page].getBoundingClientRect(),s=$('pdfScroll');return p.width<=s.clientWidth&&p.width>s.clientWidth-60`)); await a.eval(`runCommand('zoomReset')`); eq(await a.eval('Pv.zoom'), 1); await a.eval(`runCommand('pdTurnRight')`); eq(await a.eval('Pv.turn'), 90); ok((await a.said(400)).some(t => /ruotat/i.test(t)));
+  await a.open(blu(), 'altro.pdf'); eq(await a.eval(`[Pv.page,Pv.turn,$('pdfPages').children.length,$('pdfPageNo').value]`), [0, 0, 1, '1']);
+});
 prova('un file ostile non chiude la scheda', async a => {
   const d = deflateSync(Buffer.from('[' + '()'.repeat(32e6))); await a.pick(makePdf(onePage('', '', { 4: { d: '/Filter/FlateDecode', s: d } })), 'ostile.pdf'); await a.until(`state.mode==='pdf'&&Pv.ready`, 18000); await a.eval(`setMode('word')`); eq(await a.eval(`state.mode`), 'word'); await a.open(blu(), 'dopo.pdf'); eq(await a.eval(COLORE), [0, 0, 255]);
 });
