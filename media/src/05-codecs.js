@@ -54,8 +54,9 @@ function wavBlob(buffer,bits=16,markers=[],start=0,end=buffer.length,{dither=fal
  const tail=[];if(ms.length){const cue=new Uint8Array(12+ms.length*24),v=new DataView(cue.buffer);cue.set([99,117,101,32]);v.setUint32(4,4+ms.length*24,true);v.setUint32(8,ms.length,true);ms.forEach((m,i)=>{const p=12+i*24;v.setUint32(p,i+1,true);v.setUint32(p+4,m.pos-start,true);cue.set([100,97,116,97],p+8);v.setUint32(p+20,m.pos-start,true)});
   const listLen=4+labl.reduce((n,b)=>n+b.length,0),list=new Uint8Array(12),lv=new DataView(list.buffer);list.set([76,73,83,84]);lv.setUint32(4,listLen,true);list.set([97,100,116,108],8);tail.push(cue,list,...labl)}
  // Il blocco bext va per primo, subito dopo WAVE: è l'ordine che i playout radiofonici si aspettano.
+ // Se il blocco bext ha lunghezza dispari lo segue un byte di riempimento, come vuole il formato RIFF.
  // Oltre i 4 GB il WAV diventa RF64: le dimensioni vere stanno nel blocco ds64 e i campi a 32 bit valgono 0xFFFFFFFF.
- const tailLen=tail.reduce((n,b)=>n+b.length,0),bx=bext?bextChunk(bext):null,bxLen=bx?bx.length:0,fmtLen=float?18:16,fact=float?12:0,
+ const tailLen=tail.reduce((n,b)=>n+b.length,0),bx=bext?bextChunk(bext):null,bxLen=bx?bx.length+(bx.length&1):0,fmtLen=float?18:16,fact=float?12:0,
   big=rf64||12+36+bxLen+8+fmtLen+fact+8+dataLen+(dataLen&1)+tailLen>0xFFFFFFFF,
   head=new ArrayBuffer(12+(big?36:0)+bxLen+8+fmtLen+fact+8),v=new DataView(head);
  const w4=(at,s)=>{for(let i=0;i<4;i++)v.setUint8(at+i,s.charCodeAt(i))};
@@ -64,7 +65,7 @@ function wavBlob(buffer,bits=16,markers=[],start=0,end=buffer.length,{dither=fal
  if(big){const riff=head.byteLength-8+dataLen+(dataLen&1)+tailLen;w4(at,'ds64');v.setUint32(at+4,28,true);v.setBigUint64(at+8,BigInt(riff),true);v.setBigUint64(at+16,BigInt(dataLen),true);v.setBigUint64(at+24,BigInt(frames),true);v.setUint32(at+32,0,true);at+=36}
  if(bx){new Uint8Array(head).set(bx,at);at+=bxLen}
  w4(at,'fmt ');v.setUint32(at+4,fmtLen,true);v.setUint16(at+8,float?3:1,true);v.setUint16(at+10,ch,true);v.setUint32(at+12,rate,true);v.setUint32(at+16,rate*ch*bps,true);v.setUint16(at+20,ch*bps,true);v.setUint16(at+22,bits,true);at+=8+fmtLen;
- if(float){v.setUint16(at,0,true);at+=2;w4(at,'fact');v.setUint32(at+4,4,true);v.setUint32(at+8,frames,true);at+=12}
+ if(float){v.setUint16(at-2,0,true);w4(at,'fact');v.setUint32(at+4,4,true);v.setUint32(at+8,frames,true);at+=12}
  w4(at,'data');v.setUint32(at+4,big?0xFFFFFFFF:dataLen,true);
  const parts=[head],chans=Array.from({length:ch},(_,c)=>buffer.getChannelData(c)),BLOCK=1<<18;
  for(let i=start;i<end;i+=BLOCK){const n=Math.min(BLOCK,end-i);
