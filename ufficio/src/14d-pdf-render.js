@@ -239,7 +239,7 @@ class PdfPainter{
  async steps(lx,args,bad,words){
   for(;;){let o;try{o=lx.next()}catch(e){this.warn('oggetto-illeggibile');args=[];this.count+=lx.made;continue}if(o===PDF_EOF)return;
    if(!(o instanceof PdfOp)){if(!(++words&4095)){if((this.terms=(this.terms||0)+4096)>this.doc.limits.ops*8){this.warn('pagina-troppo-complessa');throw PDF_STOP}await this.pause()}if(args.length>=64)args.shift();args.push(o);continue}
-   if(!this.inText)this.unit++;if(++this.count>this.doc.limits.ops){this.warn('pagina-troppo-complessa');throw PDF_STOP}if(!(this.count&63))await this.pause();
+   if(!this.inText)this.unit++;if(++this.count>this.doc.limits.ops){this.warn('pagina-troppo-complessa');throw PDF_STOP}if(!(this.count&63)){await this.pause();if(this.guest&&!this.active.size&&performance.now()-this.born>300){const g=this.guest;this.guest=null;await pdfGuest(this.doc,g)}}
    // Il caso comune: un comando noto, spesso senza niente da aspettare.
    if(PDF_OPS[o.op]){bad=0;try{const r=this.exec(o.op,args);if(r)await r}catch(e){if(e===PDF_STOP||e.code==='interrotto')throw e;this.warn('operatore-non-riuscito',o.op)}if(args.length)args=[];this.lx=lx;continue}
    let names=pdfSplitOps(o.op);
@@ -594,20 +594,22 @@ class PdfReader extends PdfPainter{
 }
 // I lavori su un documento si fanno uno alla volta. first passa davanti a chi aspetta. Restituisce la funzione che lascia il posto:
 // chi è in fila e viene annullato se ne va subito.
-async function pdfTurn(doc,signal,first){if(doc.closed)throw pdfError('chiuso','Il documento è stato chiuso');const stop=()=>pdfError('interrotto','Disegno interrotto');if(signal?.aborted)throw stop();
+async function pdfTurn(doc,signal,first,within){if(within&&doc.hosting)return ()=>{};if(doc.closed)throw pdfError('chiuso','Il documento è stato chiuso');const stop=()=>pdfError('interrotto','Disegno interrotto');if(signal?.aborted)throw stop();
  if(doc.drawing)await new Promise((ok,no)=>{const q=doc.line,e={first,no:x=>{end();no(x)},ok:()=>{end();ok()}},quit=()=>{q.splice(q.indexOf(e),1);e.no(stop())},end=()=>signal?.removeEventListener('abort',quit);let i=first?q.findIndex(x=>!x.first):-1;if(i<0)i=q.length;q.splice(i,0,e);signal?.addEventListener('abort',quit)});
  doc.drawing=true;return ()=>{const e=doc.line.shift();if(e)e.ok();else{doc.drawing=false;if(doc.closed)doc.wipe()}}}
+// Un disegno lungo ospita a metà un altro lavoro, di solito la lettura del testo della stessa pagina, e poi riprende.
+async function pdfGuest(doc,fn){const {used,sheets,beat,page,ears}=doc;doc.ears=new Set();doc.hosting=true;try{await fn()}catch(e){if(!e.code)console.error(e)}finally{Object.assign(doc,{used,sheets,beat,page,ears,hosting:false,turn:performance.now()})}}
 // Disegna una pagina su un canvas grande come pdfViewport(page,scale). Le pagine di un documento si disegnano una alla volta.
 // area [x,y,larghezza,altezza], in punti interi della pagina ingrandita, ne disegna solo un riquadro, su un canvas di quella misura.
 // Restituisce gli avvisi della pagina e i testi nell'ordine di disegno, con matrice e larghezza in punti della pagina.
-async function pdfRender(doc,page,ctx,{scale=1,signal=null,makePath=()=>new Path2D(),makeCanvas=(w,h)=>pdfCanvas(w,h,scale),yieldMs=12,annots=true,area=null,first=false,turn=0}={}){
+async function pdfRender(doc,page,ctx,{scale=1,signal=null,makePath=()=>new Path2D(),makeCanvas=(w,h)=>pdfCanvas(w,h,scale),yieldMs=12,annots=true,area=null,first=false,turn=0,guest=null}={}){
  if(!doc.closed&&typeof page==='number')page=doc.pages[page];if(!doc.closed&&!page?.box)throw pdfError('pagina-mancante','Questa pagina non esiste');if(!ctx)throw pdfError('tela-mancante','Il browser non ha dato lo spazio per disegnare');if(!(scale>0&&scale<1e5))throw pdfError('scala-non-valida','Ingrandimento non valido');
  if(area&&!(area.length===4&&area.every(Number.isInteger)&&area[2]>0&&area[3]>0&&area[2]<=16384&&area[3]<=16384&&area[2]*area[3]<=doc.limits.canvas))throw pdfError('riquadro-non-valido','Riquadro non valido');
- return pdfGo(doc,page,new PdfPainter(doc,ctx,{signal,makePath,makeCanvas}),{scale,signal,yieldMs,annots,area,first,turn})}
-async function pdfPageText(doc,page,{signal=null,yieldMs=12,annots=true,first=false}={}){if(!doc.closed&&typeof page==='number')page=doc.pages[page];if(!doc.closed&&!page?.box)throw pdfError('pagina-mancante','Questa pagina non esiste');
- return pdfGo(doc,page,new PdfReader(doc,pdfBlind(),{signal,makePath:()=>PDF_STILL,makeCanvas:null}),{scale:1,signal,yieldMs,annots,first})}
-async function pdfGo(doc,page,p,{scale,signal,yieldMs,annots,area,first,turn=0}){const free=await pdfTurn(doc,signal,first),ctx=p.c,said=[];
- let n=-1;try{doc.used=doc.sheets=0;doc.beat=yieldMs;doc.turn=performance.now();doc.ears.add(said);n=doc.pages.indexOf(page);const view=pdfViewport(page,scale,!area,turn),W=Math.ceil(view.w),H=Math.ceil(view.h),[X,Y,w,h]=area||[0,0,W,H],m=area?pdfMul(view.matrix,[1,0,0,1,-X,-Y]):view.matrix;p.pictures=doc.pictures??=new Map();doc.page=n;ctx.save();p.open=true;if(!p.quiet)await pdfOutput(doc);
+ const p=new PdfPainter(doc,ctx,{signal,makePath,makeCanvas});p.guest=guest;return pdfGo(doc,page,p,{scale,signal,yieldMs,annots,area,first,turn})}
+async function pdfPageText(doc,page,{signal=null,yieldMs=12,annots=true,first=false,within=false}={}){if(!doc.closed&&typeof page==='number')page=doc.pages[page];if(!doc.closed&&!page?.box)throw pdfError('pagina-mancante','Questa pagina non esiste');
+ return pdfGo(doc,page,new PdfReader(doc,pdfBlind(),{signal,makePath:()=>PDF_STILL,makeCanvas:null}),{scale:1,signal,yieldMs,annots,first,within})}
+async function pdfGo(doc,page,p,{scale,signal,yieldMs,annots,area,first,turn=0,within}){const free=await pdfTurn(doc,signal,first,within),ctx=p.c,said=[];
+ let n=-1;try{doc.used=doc.sheets=0;doc.beat=yieldMs;doc.turn=p.born=performance.now();doc.ears.add(said);n=doc.pages.indexOf(page);const view=pdfViewport(page,scale,!area,turn),W=Math.ceil(view.w),H=Math.ceil(view.h),[X,Y,w,h]=area||[0,0,W,H],m=area?pdfMul(view.matrix,[1,0,0,1,-X,-Y]):view.matrix;p.pictures=doc.pictures??=new Map();doc.page=n;ctx.save();p.open=true;if(!p.quiet)await pdfOutput(doc);
  await p.pause();if(view.cut&&!p.quiet)doc.warn('pagina-ridotta');p.back=pdfInverse(m);p.view0=m;p.edge=[W-X,H-Y];p.start(m,[0,0,w,h]);if(!p.quiet){ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.fillStyle='rgb(255,255,255)';ctx.fillRect(0,0,w,h)}
   // I contenuti sono uno o più flussi: insieme fanno un testo solo, e un comando può cominciare in uno e finire nell'altro.
   const c=await doc.get(page.dict.get('Contents')),sink=new PdfSink(Math.min(doc.limits.stream,64e6));if(c==null&&page.dict.get('Contents') instanceof PdfRef)doc.warn('contenuto-mancante');for(const x of Array.isArray(c)?c:[c]){await p.pause();try{const st=await doc.get(x);if(st instanceof PdfStream)sink.add(await doc.stream(st));else if(x!=null)doc.warn('contenuto-mancante')}catch(e){doc.warn('contenuto-mancante')}sink.put(10);if(sink.full)break}if(sink.full)doc.warn('flusso-troppo-grande');

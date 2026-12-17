@@ -87,7 +87,8 @@ function pdfFindLast(b,word){const c=word.charCodeAt(0),n=word.length;for(let i=
 // Un avviso. quiet: riguarda il file e di solito non cambia ciò che si vede, quindi non va messo davanti a chi legge.
 const pdfNote=(code,detail,page)=>({code,detail,page,quiet:/^(file-riparato|flusso-troncato|font-sostituito|sovrastampa|filtro-sconosciuto|mappa-del-testo-illeggibile)$/.test(code)});
 // setTimeout aspetterebbe almeno 4 ms ogni volta; un messaggio no.
-const pdfYield=()=>globalThis.scheduler?.yield?scheduler.yield():typeof MessageChannel==='function'?new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();r()};c.port2.postMessage(0)}):new Promise(r=>setTimeout(r,0));
+// scheduler.yield riprenderebbe prima di tutto il resto, lasciando indietro i timer e i quadri dello schermo: si passa dalla fila normale.
+const pdfYield=()=>globalThis.scheduler?.postTask?scheduler.postTask(()=>{},{priority:'user-visible'}):typeof MessageChannel==='function'?new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();r()};c.port2.postMessage(0)}):new Promise(r=>setTimeout(r,0));
 class PdfDoc{
  constructor(bytes,limits){this.bytes=bytes;this.limits={...PDF_LIMITS,...limits};this.warnings=[];this.said=new Set();this.page=null;this.xref=new Map();this.cache=new Map();this.ready=new Map();this.packs=new Map();this.trailer=new PdfDict();this.crypt=null;this.encrypted=false;this.may={print:true,copy:true,edit:true};this.drawing=this.closed=false;this.line=[];this.repaired=false;this.pages=[];this.used=0;this.read=0;this.near={__proto__:null};this.ears=new Set();this.tally=new Map();this.busy=new Set();
   // Le posizioni contano dall'intestazione, che può non essere all'inizio del file.
@@ -206,8 +207,9 @@ class PdfDoc{
   await walk(await this.key(root,'Pages')&&root.get('Pages'),{},0);return out}
  async pageOf(ref,dict,v){const media=await this.box(v.MediaBox)||[0,0,612,792],crop=await this.box(v.CropBox);let box=media;
   if(crop){const c=[Math.max(media[0],crop[0]),Math.max(media[1],crop[1]),Math.min(media[2],crop[2]),Math.min(media[3],crop[3])];if(c[2]-c[0]>.01&&c[3]-c[1]>.01)box=c}
-  const rot=await this.get(v.Rotate),res=await this.get(v.Resources);return {ref,dict,box,limit:this.limits.canvas,unit:await this.get(dict.get('UserUnit')),rotate:typeof rot==='number'&&rot%90===0?(rot%360+360)%360:0,resources:res instanceof PdfDict?res:new PdfDict()}}
- async box(x){const a=await this.list(x);if(a.length<4||!a.slice(0,4).every(n=>typeof n==='number'))return null;const b=[Math.min(a[0],a[2]),Math.min(a[1],a[3]),Math.max(a[0],a[2]),Math.max(a[1],a[3])];return b[2]-b[0]>.01&&b[3]-b[1]>.01?b:null}
+  const rot=await this.get(v.Rotate),res=await this.get(v.Resources);// Oltre i 70 metri una misura è un errore: la pagina si vede intera ma più piccola, se no le altre non si raggiungerebbero.
+  let unit=await this.get(dict.get('UserUnit'));if(!(unit>0&&unit<1e4))unit=1;unit=Math.min(unit,2e5/Math.max(box[2]-box[0],box[3]-box[1]));return {ref,dict,box,limit:this.limits.canvas,unit,rotate:typeof rot==='number'&&rot%90===0?(rot%360+360)%360:0,resources:res instanceof PdfDict?res:new PdfDict()}}
+ async box(x){const a=await this.list(x);if(a.length<4||!a.slice(0,4).every(Number.isFinite))return null;const b=[Math.min(a[0],a[2]),Math.min(a[1],a[3]),Math.max(a[0],a[2]),Math.max(a[1],a[3])];return b[2]-b[0]>.01&&b[3]-b[1]>.01&&b.every(n=>Math.abs(n)<1e7)?b:null}
  // Pagine trovate senza l'albero. Ciò che ogni nodo eredita si ricorda: catene lunghe di Parent costerebbero il quadrato.
  async loosePages(){const out=[],memo=new Map(),from=async d=>{const l=[];let v={};for(let p=d;p instanceof PdfDict&&l.length<100&&!l.includes(p);p=await this.key(p,'Parent')){if(memo.has(p)){v=memo.get(p);break}l.push(p)}while(l.length){const p=l.pop();v={...v};for(const k of PDF_INHERIT)if(p.has(k))v[k]=p.get(k);memo.set(p,v)}return v};
   for(const n of [...this.xref.keys()].sort((a,b)=>a-b)){if(this.read>this.most)break;const w=this.pause();if(w)await w;const d=await this.object(n);if(d instanceof PdfDict&&pdfIsName(d.get('Type'),'Page'))out.push(await this.pageOf(new PdfRef(n,0),d,await from(d)))}return out}

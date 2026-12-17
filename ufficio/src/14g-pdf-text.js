@@ -6,7 +6,7 @@ const PDF_CJK=/[⺀-鿿가-힯豈-﫿＀-￯\u{20000}-\u{3FFFF}]/u;
 const PDF_BULLET=/^(?:[•◦▪▫‣⁃●○■□◆➢✓·*–—•-]|\(?(?:\d{1,3}|[a-zA-Z]|[ivxIVX]{1,5})[.)])(?=\s|$)|^\d{1,3}(?:\.\d{1,3}){1,3}\.?(?=\s+\p{Lu})|^\d{1,3}[.)](?=\p{Lu}\p{L})/u;
 const pdfMid=l=>{const s=l.slice().sort((a,b)=>a-b);return s[s.length>>1]??0};
 
-async function pdfRead(doc,page,{signal=null,first=false}={}){const n=typeof page==='number'?page:doc.pages.indexOf(page),pg=doc.pages[n],{texts,warnings,photo,lost,shots}=await pdfPageText(doc,pg,{signal,first});
+async function pdfRead(doc,page,{signal=null,first=false,within=false}={}){const n=typeof page==='number'?page:doc.pages.indexOf(page),pg=doc.pages[n],{texts,warnings,photo,lost,shots}=await pdfPageText(doc,pg,{signal,first,within});
  const halt=()=>{if(signal?.aborted||doc.closed)throw pdfError('interrotto','Lettura interrotta')},view=pdfViewport(pg,1/(pg.unit>0&&pg.unit<1e4?pg.unit:1),false).matrix,root=await doc.get(doc.trailer.get('Root')),{fields,notes,links,byRef}=await pdfFields(doc,pg,view),form=new Set(fields.filter(f=>!f.sign).map(f=>f.annot));halt();
  // Il testo invisibile serve dove sotto c'è una scansione. Altrove si legge, ma non si copia: chi copia non lo vede.
  if(photo<.1)for(const t of texts)if(t.hidden)t.ghost=true;

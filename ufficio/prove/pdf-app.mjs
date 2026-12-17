@@ -100,7 +100,7 @@ prova('scorrendo in fretta si disegna per prima la pagina su cui ci si ferma', a
 prova('ostile: pagina enorme e pagina invisibile', async a => {
   await a.open(makePdf(pages([{ c: '1 0 0', box: '0 0 14400 14400' }, { c: '0 1 0', box: '0 0 .02 .02' }, { c: '0 0 1' }, { c: '0 0 1', box: '0 0 14400 3' }])), 'strane.pdf');
   for (const z of [4, .25, 1]) for (const p of [0, 1, 3, 2]) { await a.eval(`pdfZoom(arg[0]),pdfGoTo(arg[1])`, [z, p]); await wait(200); await a.until(FERMA, 15000); const t = await a.eval(TELE); ok(t.lato <= 16384 && t.punti < 96e6, `${z} ${p} ${JSON.stringify(t)}`); }
-  for (const f of ['width', 'page']) for (const p of [1, 3, 0]) { await a.eval(`pdfGoTo(arg[1]),pdfZoom(arg[0])`, [f, p]); await wait(150); await a.until(FERMA, 15000); ok(await a.eval(`Pv.zoom>=.05&&Pv.zoom<=8`)); }
+  for (const f of ['width', 'page']) for (const p of [1, 3, 0]) { await a.eval(`pdfGoTo(arg[1]),pdfZoom(arg[0])`, [f, p]); await wait(150); await a.until(FERMA, 15000); ok(await a.eval(`Pv.zoom>=.005&&Pv.zoom<=8`)); }
 }, { scale: 2 });
 // La regione in cui sta il focus: è lei a dire la pagina allo screen reader.
 const QUI = `document.activeElement.getAttribute('aria-label')`;
@@ -364,6 +364,59 @@ prova('una curva che esce di molto dal foglio si vede dove deve', async a => {
   await a.open(makePdf(pages([{ s: '8 w 0 0 1 RG 20 20 m 900000 30 900000 350 20 380 c S 1 0 0 rg 60 100 m 60 900000 250 900000 250 100 c f' }])), 'c.pdf');
   const at = (x, y) => a.eval(`const c=document.querySelector('#pdfPages canvas'),k=c.width/300;return [...c.getContext('2d').getImageData(${x}*k,(400-${y})*k,1,1).data].slice(0,3)`);
   eq(await at(155, 250), [255, 0, 0]); eq(await at(155, 60), [255, 255, 255]); eq(await at(280, 250), [255, 255, 255]); eq(await at(100, 20), [0, 0, 255]); eq(await at(40, 380), [0, 0, 255]); eq(await at(55, 200), [255, 255, 255]);
+});
+// Fluidità: documenti con molto testo. fitte: n pagine con per righe di sei parole.
+const fitte = (n, per = 60, pezzi = false) => { const testo = k => 'BT /F 8 Tf ' + Array.from({ length: per }, (_, r) => `1 0 0 1 30 ${820 - r * 13} Tm ${pezzi ? Array.from({ length: 20 }, (_, w) => `1 0 0 1 ${30 + w * 26} ${820 - r * 13} Tm (p${k}r${r}w${w}) Tj`).join(' ') : `(Pagina ${k} riga ${r}: il testo continua fino in fondo alla riga) Tj`}`).join(' ') + ' ET'; return makePdf(Object.assign(pages(Array.from({ length: n }, () => ({ box: '0 0 595 842' }))), Object.fromEntries(Array.from({ length: n }, (_, i) => [21 + i * 2, { s: testo(i + 1) }])))); };
+const LETTO = `!Pv.reading&&!Pv.pumping&&!Pv.timer&&(Pv.full||Pv.texts.size===Pv.doc.pages.length)`;
+prova('con molto testo caricato lo zoom resta svelto e le pagine non hanno scatti nascosti', async a => {
+  await a.open(fitte(150), 'prosa.pdf'); await a.until(LETTO, 30000);
+  const t = await a.eval(`const l=[];for(let i=0;i<9;i++){const t=performance.now();pdfZoom(i%2?1:1.1);document.body.offsetHeight;getComputedStyle(Pv.texts.get(149).bits[0].span).color;l.push(performance.now()-t);await new Promise(r=>setTimeout(r,30))}return l.sort((a,b)=>a-b)[4]`); ok(t < 25, `uno scatto di zoom costa ${Math.round(t)} ms`);
+  eq(await a.eval(`getComputedStyle($('pdfPages').firstChild).contentVisibility`), 'visible');
+});
+prova('mentre si legge il resto del documento si disegna subito la pagina su cui si salta', async a => {
+  await a.open(fitte(500, 60, true), 'fitto.pdf'); await wait(100); ok(await a.eval(`Pv.texts.size<150`), 'già letto tutto: la prova non prova niente');
+  const t = await a.eval(`const t=performance.now();pdfGoTo(180);while(!Pv.shown.get(180)?.c)await new Promise(r=>setTimeout(r,2));return performance.now()-t`); ok(t < 450, `pagina pronta dopo ${Math.round(t)} ms`);
+});
+prova('una pagina lenta da leggere in sottofondo lascia il posto a quella da disegnare', async a => {
+  const p = pages([{}, {}, {}, { s: 'BT /F 8 Tf 20 20 Td ' + '(x) Tj '.repeat(400000) + 'ET' }, {}, {}, {}, {}, {}, {}]); await a.open(makePdf(p), 'lenta.pdf'); await a.until(`Pv.texts.size>=3&&!Pv.texts.has(3)&&Pv.reading`);
+  await wait(30); const t = await a.eval(`const t=performance.now();pdfGoTo(9);while(!Pv.shown.get(9)?.c)await new Promise(r=>setTimeout(r,2));return [performance.now()-t,Pv.texts.has(3)]`); eq(t[1], false); ok(t[0] < 150, `pagina pronta dopo ${Math.round(t[0])} ms`);
+  await a.until(`Pv.texts.size===10`, 20000);
+});
+prova('il testo di una pagina lenta da disegnare arriva prima che il disegno finisca', async a => {
+  await a.pick(makePdf(pages([{ t: 'Subito leggibile', s: '0 0 m 1 900 3 5 250 300 c S '.repeat(120000) }])), 'lenta.pdf'); await a.until(`Pv.texts.has(0)`, 30000);
+  eq(await a.eval(`[Pv.pumping,Pv.texts.get(0).read.blocks[0].text]`), [true, 'Subito leggibile']); await a.until(`Pv.ready&&!Pv.pumping`, 60000); eq(await a.eval(`const c=document.querySelector('#pdfPages canvas');return c.width>100`), true);
+});
+prova('un pizzico lungo disegna solo quando ci si ferma', async a => {
+  await a.open(fitte(6), 'p.pdf'); await a.until(LETTO, 20000); const n = await a.eval(`let n=0;const m=new MutationObserver(l=>{for(const x of l)for(const c of x.addedNodes)if(c.tagName==='CANVAS')n++});m.observe($('pdfPages'),{childList:true,subtree:true});for(let i=0;i<60;i++){pdfZoom(1+i/60,pdfHold(300,300));await new Promise(r=>requestAnimationFrame(r))}const during=n;while(Pv.pumping||Pv.timer)await new Promise(r=>setTimeout(r,20));m.disconnect();return [during,n>0]`); eq(n, [0, true]);
+});
+prova('uscendo dal lettore le immagini delle pagine si liberano, e tornando si ridisegnano', async a => {
+  await a.open(rosso(), 'r.pdf'); await a.until(FERMA); await a.eval(`PDF_REST.ms=200;setMode('word');return 1`); await wait(500); eq(await a.eval(`Pv.shown.size`), 0); await a.eval(`setMode('pdf')`); await a.until(`Pv.shown.get(0)?.c&&!Pv.pumping`); eq(await a.eval(COLORE), [255, 0, 0]);
+});
+prova('ostile: molti pezzetti, una scritta lunghissima, decine di migliaia di pagine', async a => {
+  const uno = s => makePdf(pages([{ t: 'x', s }])), conta = `return document.querySelectorAll('.pdf-text .b').length`;
+  await a.open(uno('BT /F 2 Tf ' + Array.from({ length: 12000 }, (_, i) => `1 0 0 1 ${i % 100 * 3} ${390 - (i / 100 | 0) * 3} Tm (w${i}) Tj`).join(' ') + ' ET'), 'a.pdf'); await a.until(LETTO, 20000); ok(await a.eval(conta) <= 8001, 'troppi pezzetti');
+  await a.open(uno(`BT /F 1 Tf 0 10 Td (${'parola '.repeat(150000)}) Tj ET`), 'b.pdf'); await a.until(LETTO, 20000); ok(await a.eval(conta) <= 8001, 'troppi pezzetti in una scritta'); ok(await a.eval(`Pv.texts.get(0).el.textContent.length>1e6`), 'il testo non c’è tutto');
+  await a.open(molte(30000), 'c.pdf'); const t = await a.eval(`const t=performance.now();pdfTextFull(0);return performance.now()-t`); ok(t < 600, `ferma ${Math.round(t)} ms`);
+  const z = await a.eval(`const l=[],hold=pdfHold(300,300);for(let i=0;i<8;i++){const t=performance.now();$('pdfScroll').dispatchEvent(new WheelEvent('wheel',{ctrlKey:true,deltaY:10,clientX:700,clientY:400,cancelable:true,bubbles:true}));document.body.offsetHeight;l.push(performance.now()-t);await new Promise(r=>setTimeout(r,10))}await new Promise(r=>setTimeout(r,900));return [l.sort((a,b)=>a-b)[4],Pv.zoom<.8,$('pdfPages').style.transform]`); ok(z[0] < 30, `uno scatto costa ${Math.round(z[0])} ms`); eq(z.slice(1), [true, '']);
+});
+prova('zoom con la rotella in un documento lunghissimo: il punto sotto il puntatore resta lì', async a => {
+  await a.open(molte(3000), 'l.pdf'); await a.eval(`pdfZoom(1.7),pdfGoTo(1500)`); const r = await a.eval(`const s=$('pdfScroll'),b=s.getBoundingClientRect(),h=pdfHold(400,300),at=()=>{const e=$('pdfPages').children[h.i].getBoundingClientRect(),m=pdfView(h.i).matrix;return [e.left+m[0]*h.at[0]+m[4],e.top+m[3]*h.at[1]+m[5]]};for(let i=0;i<6;i++){s.dispatchEvent(new WheelEvent('wheel',{ctrlKey:true,deltaY:-20,clientX:b.left+400,clientY:b.top+300,cancelable:true,bubbles:true}));await new Promise(r=>setTimeout(r,16))}await new Promise(r=>setTimeout(r,500));const [x,y]=at();return [Math.abs(x-b.left-400)<3,Math.abs(y-b.top-300)<3,Pv.zoom>2]`); eq(r, [true, true, true]);
+});
+prova('copiare decine di migliaia di celle non ferma l’app', async a => {
+  const t = await a.eval(`const top=document.createElement('div');top.innerHTML='<table>'+('<tr>'+'<td>cella </td>'.repeat(10)+'</tr>').repeat(6000)+'</table>';for(const r of top.querySelectorAll('tr'))[...r.children].forEach((c,i)=>c.col=i);const t=performance.now(),x=pdfPick(top);return [performance.now()-t,x.length,x.slice(0,12),x.endsWith('cella')]`); ok(t[0] < 600, `${Math.round(t[0])} ms`); eq(t.slice(1), [60000 * 6 - 1, 'cella\tcella\t', true]);
+});
+prova('ostile: pagine di misura assurda non impediscono di arrivare alle altre', async a => {
+  await a.open(makePdf(pages([{}, { box: '0 0 5000000 5000000' }, { box: `0 0 ${'9'.repeat(400)} 300` }, { box: '0 0 600 100000000000000000000' }, { c: '0 0 1' }])), 'x.pdf'); await a.until(FERMA, 15000); eq(await a.eval(`Math.round(Pv.zoom*100)`), 100);
+  await a.eval(`runCommand('pdLast')`); await a.until(`Pv.page===4&&Pv.shown.get(4)?.c`, 15000); await a.eval(`pdfGoTo(1),pdfZoom('page')`); ok(await a.eval(`const e=$('pdfPages').children[1].getBoundingClientRect(),s=$('pdfScroll').getBoundingClientRect();return e.width<=s.width&&e.height<=s.height`), 'pagina intera non sta nella vista');
+});
+prova('una pagina non scorre dentro sé stessa', async a => { await a.open(makePdf(pages([{ s: 'BT /F 20 Tf 40 -900 Td (Fuori) Tj ET' }])), 'f.pdf'); await a.until(LETTO); eq(await a.eval(`const p=$('pdfPages').firstChild;p.scrollTop=500;p.scrollLeft=300;return [p.scrollTop,p.scrollLeft]`), [0, 0]); });
+prova('un nome di file che inganna con i versi di scrittura si ripulisce', async a => { await a.drop([['conto‮fdp.exe​.pdf', rosso()]]); await a.until(`Pv.ready`); eq(await a.eval(`return [Pv.name,$('docTitle').value]`), ['contofdp.exe', 'contofdp.exe']); ok(!/[‮​]/.test((await a.said()).join('')), 'resta negli annunci'); });
+prova('un PDF che si apre mentre c’è una finestra non le ruba il focus, e chiude quelle del documento di prima', async a => {
+  await a.open(makePdf(brani()), 'uno.pdf'); await a.until(LETTO); await a.eval(`runCommand('pdOverview');return 1`); await a.until(`!$('modalbg').hidden`); await a.drop([['due.pdf', blu()]]); await a.until(`Pv.name==='due'&&Pv.ready`); eq(await a.eval(`$('modalbg').hidden`), true);
+  await a.eval(`openPalette();return 1`); await a.until(`!$('palettebg').hidden`); const f = await a.eval(`document.activeElement.id`); await a.drop([['tre.pdf', rosso()]]); await a.until(`Pv.name==='tre'&&Pv.ready`); eq(await a.eval(`document.activeElement.id`), f);
+});
+prova('cambiando documento durante la panoramica non si legge quello nuovo con i numeri del vecchio', async a => {
+  await a.open(fitte(180), 'lungo.pdf'); await a.eval(`runCommand('pdOverview');return 1`); await a.drop([['corto.pdf', blu()]]); await a.until(`Pv.name==='corto'&&Pv.ready`); await wait(400); eq(await a.eval(`[Pv.facts.length,$('modalbg').hidden]`), [1, true]); eq(await a.eval(`pdfTextGet(7).then(()=>'letta',e=>e.code)`), 'pagina-mancante');
 });
 prova('motore: quattro riquadri fanno la pagina intera, punto per punto', async a => {
   const gs = '/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>/ExtGState<</M<</BM/Multiply/ca .6>>/S<</SMask<</S/Luminosity/G 20 0 R>>>>>>/Shading<</S<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 200 200]/Extend[true true]/Function<</FunctionType 2/Domain[0 1]/N 1/C0[1 0 0]/C1[0 0 1]>>>>>>/Pattern<</P 21 0 R>>';
