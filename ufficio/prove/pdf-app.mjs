@@ -61,7 +61,7 @@ prova('ogni comando del registro, in PDF, non tocca le altre app e non fa errori
 prova('la copia scaricata è identica all’originale', async a => { const b = rosso(); await a.open(b, 'orig.pdf'); eq(await a.eval(`let got=null;const was=URL.createObjectURL;URL.createObjectURL=x=>{got=x;return was(x)};HTMLAnchorElement.prototype.click=function(){window.nome=this.download};handleAction('pdCopy');await new Promise(r=>setTimeout(r,50));URL.createObjectURL=was;const u=new Uint8Array(await got.arrayBuffer());return [window.nome,u.length,u.every((x,i)=>x===Pv.bytes[i]),got.type]`), ['orig.pdf', b.length, true, 'application/pdf']); });
 // Le pagine a schermo.
 const MAC = process.platform === 'darwin';
-const molte = n => { const o = { 1: '<</Type/Catalog/Pages 2 0 R>>', 2: `<</Type/Pages/MediaBox[0 0 595 842]/Resources<<>>/Count ${n}/Kids[${Array.from({ length: n }, (_, i) => `${10 + i} 0 R`).join(' ')}]>>`, 3: { s: '1 0 0 rg 0 0 595 842 re f' }, 4: { s: '0 0 1 rg 0 0 595 842 re f' } }; for (let i = 0; i < n; i++) o[10 + i] = `<</Type/Page/Parent 2 0 R/Contents ${i % 2 ? 4 : 3} 0 R>>`; return makePdf(o); };
+const molte = (n, more = false) => { const o = { 1: '<</Type/Catalog/Pages 2 0 R>>', 2: `<</Type/Pages/MediaBox[0 0 595 842]/Resources<<>>/Count ${n}/Kids[${Array.from({ length: n }, (_, i) => `${10 + i} 0 R`).join(' ')}]>>`, 3: { s: '1 0 0 rg 0 0 595 842 re f' }, 4: { s: '0 0 1 rg 0 0 595 842 re f' } }; for (let i = 0; i < n; i++) o[10 + i] = `<</Type/Page/Parent 2 0 R/Contents ${i % 2 ? 4 : 3} 0 R>>`; return more ? o : makePdf(o); };
 const FERMA = `!Pv.pumping&&!Pv.timer`, TELE = `const l=[...document.querySelectorAll('#pdfPages canvas')];return {pagine:new Set(l.map(c=>c.parentNode)).size,punti:l.reduce((a,c)=>a+c.width*c.height,0),lato:Math.max(0,...l.map(c=>Math.max(c.width,c.height)))}`;
 // Il punto del PDF (pagina, x, y) che sta al centro della vista, e dove sta a schermo un punto del PDF.
 const DOVE = `const b=$('pdfScroll').getBoundingClientRect(),p=$('pdfPages').children[arg[0]].getBoundingClientRect(),page=Pv.doc.pages[arg[0]],v=pdfViewport(page,p.width/pdfViewport(page,1,false,Pv.turn).w,false,Pv.turn),m=v.matrix;return [p.left-b.left+m[0]*arg[1]+m[2]*arg[2]+m[4],p.top-b.top+m[1]*arg[1]+m[3]*arg[2]+m[5],$('pdfScroll').clientWidth/2,$('pdfScroll').clientHeight/2]`;
@@ -773,5 +773,47 @@ prova('motore: quattro riquadri fanno la pagina intera, punto per punto', async 
   await a.open(makePdf(onePage('/S sh q /M gs .2 .8 .4 rg 20 20 121 99 re f Q /Pattern cs /P scn 60 20 110 90 re f q /S gs 0 g 50 70 100 80 re f Q .7 w 0 13 m 200 171 l S 0 g BT /F 31 Tf 14 88 Td (Riquadri) Tj ET', gs, x)), 'riquadri.pdf');
   const r = await a.eval(`const d=await pdfOpen(Pv.bytes.slice()),p=d.pages[0],one=async(area,w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;await pdfRender(d,p,c.getContext('2d',{willReadFrequently:true}),{scale:2.5,area});return c.getContext('2d').getImageData(0,0,w,h).data};const v=pdfViewport(p,2.5),W=Math.ceil(v.w),H=Math.ceil(v.h),X=W*.4|0,Y=H*.6|0,all=await one(null,W,H);let worst=0,bad=0;for(const [x,y,w,h] of [[0,0,X,Y],[X,0,W-X,Y],[0,Y,X,H-Y],[X,Y,W-X,H-Y]]){const b=await one([x,y,w,h],w,h);for(let j=0;j<h;j++)for(let i=0;i<w;i++)for(let k=0;k<3;k++){const e=Math.abs(b[(j*w+i)*4+k]-all[((y+j)*W+x+i)*4+k]);if(e>worst)worst=e;if(e>6)bad++}}return [worst,bad,W*H]`);
   ok(r[1] < r[2] * .0005, `differenza massima ${r[0]}, punti diversi ${r[1]} su ${r[2]}`);
+});
+// Revisione finale.
+prova('revisione: il PDF protetto della bozza, in attesa in Testo, non prende il posto di quello aperto dopo', async a => {
+  await a.pick(segreto({ user: 'Lince42zz' }), 'chiuso.pdf'); await a.until(`!$('modalbg').hidden&&document.activeElement.id==='dlg_pw'`); await a.type('Lince42zz'); await a.key('Enter'); await a.until(`Pv.name==='chiuso'&&Pv.ready`); await salvato(a);
+  await a.eval(`setMode('word');schedulePersist();return 1`); await wait(1500); await a.reload(); await wait(2500); eq(await a.eval(`[state.mode,!!Pv.later]`), ['word', true]);
+  await a.pick(rosso(), 'nuovo.pdf'); await a.until(`Pv.name==='nuovo'&&Pv.ready`); await wait(800); eq(await a.eval(`[Pv.name,$('modalbg').hidden,!!Pv.later]`), ['nuovo', true, false]);
+});
+prova('revisione: gli avvisi della prima pagina si sentono anche nel secondo documento', async a => {
+  const av = () => makePdf(pages([{ s: '/Manca Do' }, {}]));
+  await a.open(av(), 'a.pdf'); await a.until('Pv.ready'); await wait(600); ok((await a.said(400)).some(t => /1 avviso in questa pagina/.test(t)), 'nel primo non si sente');
+  await a.open(av(), 'b.pdf'); await a.until(`Pv.name==='b'&&Pv.ready`); await wait(600); ok((await a.said(400)).some(t => /1 avviso in questa pagina/.test(t)), 'nel secondo non si sente');
+});
+prova('revisione: un PDF trascinato mentre si prepara la stampa la ferma e chiude le finestre del primo', async a => {
+  await a.open(makePdf(pages(Array.from({ length: 40 }, (_, i) => ({ c: '.2 .4 .6', s: Array.from({ length: 300 }, (_, k) => `${k} ${i} m ${k + 50} 300 l S`).join(' ') })))), 'lunga.pdf'); await a.eval(PRONTO); await a.eval(`runCommand('print');return 1`);
+  await a.until(`!$('modalbg').hidden&&/stampa/i.test($('dlgTitle').textContent)`); await wait(150); await a.drop([['due.pdf', blu()]]); await a.until(`Pv.name==='due'&&Pv.ready`); await wait(1500);
+  eq(await a.eval(`[window.pronto,$('pdfPrint').childElementCount,$('modalbg').hidden]`), [0, 0, true]);
+  await a.eval(`runCommand('pdInfo');return 1`); await a.until(`!$('modalbg').hidden`); await a.drop([['tre.pdf', rosso()]]); await a.until(`Pv.name==='tre'&&Pv.ready`); eq(await a.eval(`$('modalbg').hidden`), true);
+});
+prova('revisione: senza requestIdleCallback le fasce si riempiono lo stesso', async a => {
+  await a.eval(`delete window.requestIdleCallback;window.errs=[];addEventListener('unhandledrejection',e=>window.errs.push(String(e.reason)));return typeof requestIdleCallback`);
+  await a.open(molte(2000), 'lungo.pdf'); await a.until(`Pv.ready&&Pv.bands`, 15000); await a.until(`Pv.bands.every(b=>b.done)`, 15000); eq(await a.eval(`window.errs`), []);
+});
+prova('revisione: un documento lasciato a metà mentre legge le etichette delle pagine si chiude', async a => {
+  await a.open(rosso(), 'r.pdf'); const n = 400, o = molte(n, true); o[1] = '<</Type/Catalog/Pages 2 0 R/PageLabels<</Nums[' + Array.from({ length: n }, (_, i) => `${i} ${5000 + i} 0 R`).join(' ') + ']>>>>'; for (let i = 0; i < n; i++) o[5000 + i] = '<</S/r>>';
+  const b64 = Buffer.from(blu()).toString('base64');
+  await a.eval(`const P=Pv.doc.constructor.prototype,g=P.get,c=P.close;window.docs=new Set;window.shut=new Set;window.fired=0;P.close=function(){shut.add(this);return c.call(this)};P.get=function(x){docs.add(this);if(!fired&&x&&x.num===5200){fired=1;const d=new DataTransfer();d.items.add(new File([Uint8Array.from(atob(arg),c=>c.charCodeAt(0))],'b.pdf'));$('docRegion').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:d}))}return g.call(this,x)};return 1`, b64);
+  await a.drop([['etichette.pdf', makePdf(o)]]); await a.until(`Pv.name==='b'&&Pv.ready`); await wait(800);
+  eq(await a.eval(`[fired,[...docs].filter(d=>d!==Pv.doc&&!shut.has(d)).length]`), [1, 0]);
+});
+prova('revisione: la panoramica dice la lingua anche senza lo strato di testo della prima pagina', async a => {
+  const o = pages([{ t: 'Uno', s: riga(40, 250, 'Testo della prima pagina') }, { t: 'Due', s: riga(40, 250, 'Testo della seconda pagina') }]); o[1] = '<</Type/Catalog/Pages 2 0 R/Lang(en-GB)>>'; await a.open(makePdf(o), 'lingua.pdf'); await a.until(LETTO);
+  await a.eval(`for(const k of [...Pv.texts.keys()])Pv.texts.delete(k);return 1`); await a.key('Alt+Maiusc+d'); await a.until(`!$('modalbg').hidden`); ok((await a.eval(`$('dlgBody').textContent`)).includes('inglese'), 'la lingua non c’è');
+});
+prova('revisione: «Chiudi il PDF» non tiene in memoria le pagine del documento chiuso', async a => {
+  await a.open(rosso(), 'r.pdf'); await a.until(`Pv.ready&&Pv.shown.size`); await a.eval(`window.tele=[...document.querySelectorAll('.pdf-page canvas')];return 1`); await a.eval(`runCommand('pdClose');return 1`); await a.until(`!Pv.doc`);
+  eq(await a.eval(`[Pv.boxes.length,!!Pv.bands,tele.length>0&&tele.every(c=>c.width===0)]`), [0, false, true]);
+  await a.open(rosso(), 'r.pdf'); await a.until(`Pv.ready&&Pv.shown.size`); await a.eval(`window.tele=[...document.querySelectorAll('.pdf-page canvas')];return 1`); await a.open(blu(), 'b.pdf'); await a.until(`Pv.name==='b'&&Pv.ready`); eq(await a.eval(`tele.length>0&&tele.every(c=>c.width===0)`), true);
+});
+prova('revisione: «Copia il paragrafo» dalla seconda riga copia tutto il paragrafo', async a => {
+  await a.open(makePdf(brani()), 'b.pdf'); await a.until(`/rola divisa/.test(pdfBoxOf(0).querySelector('.pdf-text')?.textContent)`);
+  await a.eval(`window.copiato=null;navigator.clipboard.writeText=async t=>{window.copiato=t};const w=document.createTreeWalker(pdfBoxOf(0).querySelector('.pdf-text'),NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())&&!/rola divisa/.test(n.data));const e=n.parentElement;e.tabIndex=-1;e.focus();runCommand('pdCopyPar');return 1`); await a.until('window.copiato');
+  const t = await a.eval('window.copiato'); ok(/^Questa riga/.test(t) && /con la fine\.$/.test(t), 'copiato: ' + t);
 });
 await run('App PDF in Chrome');
