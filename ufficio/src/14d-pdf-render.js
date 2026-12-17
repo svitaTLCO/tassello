@@ -593,7 +593,8 @@ class PdfReader extends PdfPainter{
   const m=t.matrix,L=Math.sqrt(m[0]*m[0]+m[1]*m[1])||1,ux=m[0]/L,uy=m[1]/L,tol=Math.sqrt(m[2]*m[2]+m[3]*m[3])*.15,G=this.grid??=new Map(),all=this.texts,R=this.rs??=[],xf=m[4]+ux*(s[2*f]+s[2*f+1])/2,yf=m[5]+uy*(s[2*f]+s[2*f+1])/2,box=G.get((Math.floor(xf/32)&65535)<<16|Math.floor(yf/32)&65535);
   if(box){const at=(o,j,x,y)=>{const u=o.t.steps,d=(u[2*j]+u[2*j+1])/2;return Math.abs(o.mx+o.ux*d-x)<tol&&Math.abs(o.my+o.uy*d-y)<tol},find=(o,c,x,y,a,b)=>{for(let j=a;j<=b;j++)if(o.q[j]===c&&at(o,j,x,y))return j;return -1};
    // Le lettere trovate devono seguirsi come nella scritta di prima: la lettera dopo nello stesso pezzo, o dall'ultima di un pezzo alla prima del successivo.
-   for(const o of box){if(xf<o.x0||xf>o.x1||yf<o.y0||yf>o.y1||all[o.i]!==o.t)continue;let J=find(o,q[f],xf,yf,o.f,o.e);if(J<0)continue;let r=o,ok=true;
+   // Solo gli ultimi pezzi della casella: un'ombra segue da vicino la scritta che ripete, e così il tempo resta lineare.
+   for(let z=box.length-1,Z=Math.max(0,box.length-32);z>=Z;z--){const o=box[z];if(xf<o.x0||xf>o.x1||yf<o.y0||yf>o.y1||all[o.i]!==o.t)continue;let J=find(o,q[f],xf,yf,o.f,o.e);if(J<0)continue;let r=o,ok=true;
     for(let i=f+1;i<=e;i++){const c=q[i];if(c===' ')continue;const d=(s[2*i]+s[2*i+1])/2,x=m[4]+ux*d,y=m[5]+uy*d;let a=J+1;while(a<r.e&&r.q[a]===' ')a++;let k=J<r.e?find(r,c,x,y,a,Math.min(r.e,a+1)):-1;
      if(k<0&&J===r.e){const o2=R[r.i+1];if(o2&&all[o2.i]===o2.t&&o2.q[o2.f]===c&&at(o2,o2.f,x,y)){r=o2;k=o2.f}}
      if(k<0){ok=false;break}J=k}

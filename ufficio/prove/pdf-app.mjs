@@ -331,6 +331,12 @@ prova('F6 sul documento: un nome solo; panoramica senza doppioni; lo zoom si tro
   await a.eval(`runCommand('pdOverview');return 1`); await a.until(`$('pdfSum')`); await wait(100); ok(await a.eval(`const d=$('modal').getAttribute('aria-describedby'),e=d&&document.getElementById(d);return !e||!e.contains(document.activeElement)`), 'riassunto letto due volte'); await a.key('Escape');
   const z = await a.eval(`const e=$('pdfZoomInfo');return [e.getAttribute('aria-hidden'),e.textContent]`); ok(z[0] !== 'true' && /Zoom.*100%/.test(z[1]), JSON.stringify(z));
 });
+prova('copia di molte pagine: si ferma con Esc, e altrimenti arriva tutta', async a => {
+  await a.open(fitte(400), 'f.pdf'); await a.until('Pv.ready'); await a.eval(`window.scritto=null;navigator.clipboard.write=async l=>{window.scritto=await (await l[0].getType('text/plain')).text()};return 1`);
+  const copia = `runCommand('pdSelAll');const ev=new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:new DataTransfer()});Pv.texts.get(0).el.dispatchEvent(ev);return 1`;
+  await a.eval(copia); await wait(60); await a.said(); await a.key('Escape'); await wait(500); ok((await a.said(400)).some(t => /Copia interrotta/.test(t)), 'Esc non ferma la copia'); eq(await a.eval(`window.scritto`), null);
+  await a.eval(copia); await a.until('window.scritto', 60000); const t = await a.eval(`window.scritto`); ok(t.includes('Pagina 1 riga 0') && t.includes('Pagina 400 riga 59'), 'manca del testo');
+});
 const posta = () => { const o = pages([{ t: 'Contatti', s: riga(40, 250, 'Sito posta telefono') }]), a = (n, box, s) => { o[n] = `<</Type/Annot/Subtype/Link/Rect[${box}]${s}>>`; };
   a(60, '40 247 70 261', '/A<</S/URI/URI(https://esempio.it/)>>'); a(61, '72 247 110 261', '/A<</S/URI/URI(mailto:noi@esempio.it)>>'); a(62, '112 247 170 261', '/A<</S/URI/URI(tel:+390612345)>>'); o[20] = o[20].replace('/Parent', '/Annots[60 0 R 61 0 R 62 0 R]/Parent'); return makePdf(o); };
 prova('link esterni: la conferma parte da Annulla, la posta ha la sua finestra, il telefono no', async a => {

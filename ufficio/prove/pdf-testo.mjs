@@ -120,6 +120,10 @@ test('ostile: una stringa da 1 MB richiamata da migliaia di elementi, note e cam
   await sciolto(() => conNote('<</Subtype/Widget/FT/Tx/Rect[0 0 9 9]/V 12 0 R>>'.repeat(50), { 12: { d: '/Filter/FlateDecode', s: deflateSync(Buffer.alloc(3e7, 97)).toString('latin1') } }));
 });
 test('ostile: un testo sostitutivo lungo ripetuto su migliaia di pezzi', async () => { const n = 3000, r = await sciolto(() => tagged(`BT /F 6 Tf ${rep(n, i => `/Span<</MCID ${i}>>BDC ${td(i % 60 * 10, 790 - (i / 60 | 0) * 3, 'x')}EMC `)}ET`, rep(n, i => el('Span', i, '/ActualText 12 0 R')), { 12: big(20000) })); ok(pdfAsText(r).length < 2.5e6, 'troppo testo: ' + pdfAsText(r).length); ok(r.warnings.some(w => w.code === 'pagina-troppo-complessa'), 'non lo dice'); });
+test('ostile: una pagina fitta di scritte diverse si legge in tempo lineare, non quadratico', async () => {
+  const pagina = n => Array.from({ length: n }, (_, i) => T(i * 37 % 280, i * 91 % 390, 'a' + i, 5)).join(''), tempo = async n => { const c = pagina(n), t = performance.now(); await read(c); return performance.now() - t; };
+  await tempo(5000); const a = await tempo(20000), b = await tempo(80000); ok(b / a < 7, `20.000 scritte ${Math.round(a)} ms, 80.000 ${Math.round(b)} ms`);
+});
 test('ostile: una tabella enorme fatta di poche scritte, e righe che non fanno tabella', async () => {
   const r = await sciolto(() => read(BT(rep(1000, i => td(i * 14, 7900, 'x')) + rep(1000, i => td(0, 7890 - i * 7, 'a') + td(14, 7890 - i * 7, 'b'))), {}, '/MediaBox[0 0 14400 8000]')); ok(r.blocks.reduce((s, b) => s + (b.rows ? b.rows.length * b.rows[0].length : 0), 0) <= 20000, 'troppe celle');
   await sciolto(() => read(BT(rep(12000, i => { const y = (12000 - i) * 7, o = i % 3 * 8; return td(o, y, 'aaaaaa') + td(o + 40 - i % 2 * 12, y, 'bbbbbb'); })), {}, '/MediaBox[0 0 600 90000]'));

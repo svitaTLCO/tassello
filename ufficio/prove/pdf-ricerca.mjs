@@ -35,4 +35,10 @@ test('ostile: 5 milioni di «a» cercando «aaaa»', async () => {
   let worst = 0, last = performance.now(), on = true; const tick = () => { const t = performance.now(); worst = Math.max(worst, t - last); last = t; if (on) setImmediate(tick); }; setImmediate(tick); const r = await s.find('aaaa'); on = false; eq([r.hits.length, r.more], [10000, true]); ok(worst < 100, `ferma per ${worst | 0} ms`);
   s.pages[0] = { text: 'ﬁ'.repeat(5e5), at: [0], blind: false }; worst = 0; on = true; last = performance.now(); setImmediate(tick); await s.find('zz'); on = false; ok(worst < 300, `legature: ferma per ${worst | 0} ms`);
 });
-await run('Ricerca');
+await test('la ricerca usa il testo già letto dalla vista e ripiega ogni pagina una volta sola', async () => {
+  const d = await doc(T(50, 700, 'Testo vero della pagina')), vero = await M.pdfRead(d, 0), finto = { ...vero, blocks: JSON.parse(JSON.stringify(vero.blocks).replaceAll('vero', 'già letto')) };
+  const s = pdfSearcher(d, { readOf: i => i === 0 ? finto : null }); eq((await s.find('già letto')).hits.length, 1, 'non usa il testo della vista');
+  await s.find('pagina'); const f = s.pages[0].folds; ok(f && f[0], 'il testo ripiegato non resta'); const was = f[0]; await s.find('testo'); ok(s.pages[0].folds[0] === was, 'ripiega di nuovo');
+  eq(await s.text(0), s.pages[0].text);
+});
+run('Ricerca');
