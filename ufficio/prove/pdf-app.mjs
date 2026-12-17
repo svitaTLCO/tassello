@@ -94,7 +94,7 @@ prova('pagine di misure e rotazioni diverse', async a => {
 prova('scorrendo in fretta si disegna per prima la pagina su cui ci si ferma', async a => {
   const heavy = '1 0 0 rg ' + '0 0 300 300 re f 10 10 200 200 re f '.repeat(3000), n = 120, o = pages(Array.from({ length: n }, () => ({ c: '1 0 0' }))); for (const k in o) if (o[k]?.s) o[k] = { s: heavy };
   await a.open(makePdf(o), 'svelto.pdf'); await a.until(FERMA);
-  const r = await a.eval(`const g=[],m=new MutationObserver(l=>{for(const x of l)for(const c of x.addedNodes)if(c.tagName==='CANVAS')g.push([[...$('pdfPages').children].indexOf(c.parentNode),stop])});let stop=false;m.observe($('pdfPages'),{childList:true,subtree:true});const s=$('pdfScroll'),P=$('pdfPages').children;for(let i=3;i<=90;i++){s.scrollTop=P[i].offsetTop-8;await new Promise(r=>requestAnimationFrame(r))}stop=true;while(Pv.pumping||Pv.timer||!P[90].querySelector('canvas'))await new Promise(r=>setTimeout(r,20));await new Promise(r=>setTimeout(r,200));m.disconnect();return g`);
+  const r = await a.eval(`const g=[],m=new MutationObserver(l=>{for(const x of l)for(const c of x.addedNodes)if(c.tagName==='CANVAS')g.push([[...$('pdfPages').children].indexOf(c.parentNode),stop])});let stop=false;m.observe($('pdfPages'),{childList:true,subtree:true});const s=$('pdfScroll'),P=$('pdfPages').children;for(let i=3;i<=90;i++){if(i===90)stop=true;s.scrollTop=P[i].offsetTop-8;await new Promise(r=>requestAnimationFrame(r))}while(Pv.pumping||Pv.timer||!P[90].querySelector('canvas'))await new Promise(r=>setTimeout(r,20));await new Promise(r=>setTimeout(r,200));m.disconnect();return g`);
   eq(r.filter(x => x[1])[0][0], 90); ok(r.filter(x => !x[1]).length < 30, `disegnate ${r.length} pagine per strada`);
 });
 prova('ostile: pagina enorme e pagina invisibile', async a => {
@@ -102,15 +102,78 @@ prova('ostile: pagina enorme e pagina invisibile', async a => {
   for (const z of [4, .25, 1]) for (const p of [0, 1, 3, 2]) { await a.eval(`pdfZoom(arg[0]),pdfGoTo(arg[1])`, [z, p]); await wait(200); await a.until(FERMA, 15000); const t = await a.eval(TELE); ok(t.lato <= 16384 && t.punti < 96e6, `${z} ${p} ${JSON.stringify(t)}`); }
   for (const f of ['width', 'page']) for (const p of [1, 3, 0]) { await a.eval(`pdfGoTo(arg[1]),pdfZoom(arg[0])`, [f, p]); await wait(150); await a.until(FERMA, 15000); ok(await a.eval(`Pv.zoom>=.05&&Pv.zoom<=8`)); }
 }, { scale: 2 });
+// La regione in cui sta il focus: è lei a dire la pagina allo screen reader.
+const QUI = `document.activeElement.getAttribute('aria-label')`;
 prova('comandi di pagina: barra, tasti, numero scritto e annunci', async a => {
   await a.open(makePdf(pages([{ c: '1 0 0' }, { c: '0 1 0' }, { c: '0 0 1' }])), 'tre.pdf'); await a.said(400); const page = () => a.eval('Pv.page+1');
-  await a.eval(`runCommand('pdNext')`); eq(await page(), 2); eq(await a.said(500), ['Pagina 2 di 3']); await a.eval(`runCommand('pdLast')`); eq(await page(), 3); await a.said(500); await a.eval(`runCommand('pdNext')`); eq(await a.said(500), ['Pagina 3 di 3, l’ultima']);
+  await a.eval(`runCommand('pdNext')`); eq(await page(), 2); eq(await a.eval(QUI), 'Pagina 2 di 3'); eq(await a.said(500), []); await a.eval(`runCommand('pdLast')`); eq(await page(), 3); await a.said(500); await a.eval(`runCommand('pdNext')`); eq(await a.said(500), ['Pagina 3 di 3, l’ultima']);
   await a.eval(`runCommand('pdFirst')`); await a.said(400); await a.eval(`runCommand('pdPrev')`); eq(await a.said(500), ['Pagina 1 di 3, la prima']);
-  await a.key('Ctrl+g'); eq(await a.eval(`document.activeElement.id`), 'pdfPageNo'); await a.eval(`document.activeElement.value='3'`); await a.key('Enter'); eq(await page(), 3); eq(await a.eval(`document.activeElement.id`), 'pdfScroll'); eq(await a.said(500), ['Pagina 3 di 3']);
+  await a.key('Ctrl+g'); eq(await a.eval(`document.activeElement.id`), 'pdfPageNo'); await a.eval(`document.activeElement.value='3'`); await a.key('Enter'); eq(await page(), 3); eq(await a.eval(QUI), 'Pagina 3 di 3'); eq(await a.said(500), []);
   for (const v of ['99', 'x', '']) { await a.key('Ctrl+g'); await a.eval(`document.activeElement.value=arg`, v); await a.key('Enter'); eq(await page(), 3); ok((await a.said(500)).some(t => /da 1 a 3/.test(t)), 'manca la spiegazione'); eq(await a.eval(`document.activeElement.id`), 'pdfPageNo'); await a.key('Escape'); eq(await a.eval(`[document.activeElement.id,$('pdfPageNo').value]`), ['pdfScroll', '3']); }
   await a.eval(`runCommand('zoomUp')`); ok((await a.said(400)).some(t => /^Zoom \d+%$/.test(t))); await a.eval(`runCommand('pdFitPage')`); ok(await a.eval(`const p=$('pdfPages').children[Pv.page].getBoundingClientRect(),s=$('pdfScroll');return p.height<=s.clientHeight&&p.width<=s.clientWidth`)); await a.eval(`runCommand('pdFitWidth')`); ok(await a.eval(`const p=$('pdfPages').children[Pv.page].getBoundingClientRect(),s=$('pdfScroll');return p.width<=s.clientWidth&&p.width>s.clientWidth-60`)); await a.eval(`runCommand('zoomReset')`); eq(await a.eval('Pv.zoom'), 1); await a.eval(`runCommand('pdTurnRight')`); eq(await a.eval('Pv.turn'), 90); ok((await a.said(400)).some(t => /ruotat/i.test(t)));
+  // Ogni pulsante della barra fa davvero ciò che dice.
+  const stato = () => a.eval(`JSON.stringify([Pv.page,Pv.zoom,Pv.fit,Pv.turn])`); await a.eval(`pdfGoTo(1)`); for (const k of await a.eval(`[...$('pdfBar').querySelectorAll('[data-action]')].map(b=>b.dataset.action)`)) { const prima = await stato(); await a.eval(`document.querySelector('#pdfBar [data-action='+arg+']').click()`, k); await wait(30); ok(await stato() !== prima, `il pulsante ${k} non fa nulla`); }
   await a.open(blu(), 'altro.pdf'); eq(await a.eval(`[Pv.page,Pv.turn,$('pdfPages').children.length,$('pdfPageNo').value]`), [0, 0, 1, '1']);
 });
+// Tastiera e screen reader.
+prova('PagGiù, PagSu, Home e Fine portano il focus sulla pagina, che si dice una volta sola', async a => {
+  await a.open(makePdf(pages([{}, {}, {}, {}])), 'q.pdf'); await a.eval(`pdfZoom('page')`); await a.said(500);
+  for (const [k, n] of [['PageDown', 2], ['PageDown', 3], ['PageUp', 2], ['End', 4], ['Home', 1]]) { await a.key(k); eq(await a.eval(QUI), `Pagina ${n} di 4`, k); eq(await a.said(250), [], k); }
+  await a.key('PageUp'); eq(await a.said(250), ['Pagina 1 di 4, la prima']);
+  // Dal pulsante della barra il focus resta sul pulsante, e la pagina si annuncia.
+  await a.eval(`const b=document.querySelector('#pdfBar [data-action=pdNext]');b.focus();b.click();return 1`); await wait(50); eq(await a.eval(`document.activeElement.dataset.action`), 'pdNext'); eq(await a.said(250), ['Pagina 2 di 4']);
+});
+prova('F6 gira fra barra, pagine, vista e stato senza trappole', async a => {
+  await a.open(rosso(), 'giro.pdf'); const dove = () => a.eval(`regions().find(r=>r.contains(document.activeElement))?.id`), l = [await dove()]; eq(l[0], 'pdfScroll');
+  for (let i = 0; i < 4; i++) { await a.key('F6'); l.push(await dove()); } eq(l[4], 'pdfScroll'); eq([...new Set(l)].sort(), ['bar', 'pdfBar', 'pdfScroll', 'statusbar']); for (let i = 3; i >= 0; i--) { await a.key('Maiusc+F6'); eq(await dove(), l[i]); }
+  // Tab esce dalle pagine, in avanti e all'indietro.
+  await a.eval(`$('pdfScroll').focus()`); await a.key('Tab'); eq(await dove(), 'pdfBar'); await a.key('Maiusc+Tab'); eq(await dove(), 'pdfScroll'); await a.key('Maiusc+Tab'); ok(await dove() !== 'pdfScroll', 'Maiusc+Tab non esce');
+});
+const DUE = { 20: '<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]/Contents 21 0 R/Resources<</Font<</F 9 0 R>>>>/StructParents 0>>' };
+const foto = { more: '', s: '' }, immagine = () => { const o = pages([{}]); o[20] = '<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]/Contents 21 0 R/Resources<</XObject<</I 30 0 R>>>>>>'; o[21] = { s: 'q 300 0 0 400 0 0 cm /I Do Q' }; o[30] = { d: '/Type/XObject/Subtype/Image/Width 2/Height 2/BitsPerComponent 8/ColorSpace/DeviceGray', s: 'abcd' }; return makePdf(o); };
+prova('descrizione della pagina: con tag, senza tag, immagine, vuota, con avvisi', async a => {
+  const say = async () => { await a.until(TESTO, 8000, 0); await a.until(FERMA); await a.said(400); await a.eval(`document.activeElement.blur();$('pdfScroll').focus();return 1`); await a.key('Alt+Maiusc+i'); await wait(150); const d = await a.eval(`const b=$('modalbg');if(b.hidden)return null;const t=[...$('dlgBody').querySelectorAll('p:not(.hint)')].map(p=>p.textContent).join(' ');return t`); if (d !== null) await a.key('Escape'); return d ?? (await a.said(300)).join(' '); };
+  await a.open(makePdf(brani()), 'senza.pdf'); eq(await say(), 'Pagina 1 di 2. Un titolo e 2 paragrafi. Ordine di lettura ricavato dalla posizione del testo.');
+  const t = pages([{ t: '', s: `/H1 <</MCID 0>> BDC ${riga(40, 300, 'Capitolo')} EMC /P <</MCID 1>> BDC ${riga(40, 250, 'Testo')} EMC` }]); t[1] = '<</Type/Catalog/Pages 2 0 R/StructTreeRoot 50 0 R>>'; t[50] = '<</K[<</S/H1/Pg 20 0 R/K 0>><</S/P/Pg 20 0 R/K 1>>]>>'; await a.open(makePdf(t), 'con.pdf'); eq(await say(), 'Pagina 1 di 1. Un titolo e un paragrafo. Ordine di lettura indicato dal documento.');
+  await a.open(immagine(), 'foto.pdf'); eq(await say(), 'Pagina 1 di 1. La pagina è un’immagine: non c’è testo da leggere.'); ok(await a.eval(`$('pdfPages').textContent.includes('La pagina è un’immagine')`), 'lo screen reader trova un vuoto');
+  await a.open(molte(1), 'vuota.pdf'); eq(await say(), 'Pagina 1 di 1. La pagina non contiene testo.');
+  await a.open(makePdf(pages([{ s: '/Manca Do /X sh' }])), 'rotta.pdf'); ok(/^Pagina 1 di 1\. Un paragrafo\. .*Avvisi: qualche parte è danneggiata o non prevista\.$/.test(await say().then(s => (globalThis.ultimo = s))), globalThis.ultimo);
+});
+prova('titolo dopo e titolo prima, anche in pagine non ancora lette', async a => {
+  const l = Array.from({ length: 30 }, (_, i) => ({ t: i === 24 ? 'Lontano' : '', s: Array.from({ length: 12 }, (_, k) => riga(40, 280 - k * 14, `Riga ${k} della pagina ${i + 1} di testo normale`)).join('') })); l[0].t = 'Inizio';
+  await a.open(makePdf(pages(l)), 'titoli.pdf'); await a.until(TESTO, 8000, 0); const qui = () => a.eval(`const e=document.activeElement;return [e.tagName,e.textContent,Pv.page]`);
+  await a.key('Alt+Maiusc+PageDown'); await a.until(`document.activeElement.tagName==='H1'`); eq(await qui(), ['H1', 'Inizio', 0]); await a.key('Alt+Maiusc+PageDown'); await a.until(`document.activeElement.textContent==='Lontano'`); eq(await qui(), ['H1', 'Lontano', 24]); await a.said(400);
+  await a.key('Alt+Maiusc+PageDown'); await wait(300); ok((await a.said(400)).some(t => /nessun altro titolo/i.test(t))); eq((await qui())[1], 'Lontano'); await a.key('Alt+Maiusc+PageUp'); await a.until(`document.activeElement.textContent==='Inizio'`); eq((await qui())[2], 0);
+  // PagGiù funziona anche con il focus su un titolo.
+  await a.eval(`pdfZoom('page')`); await a.key('PageDown'); eq(await a.eval(QUI), 'Pagina 2 di 30');
+});
+prova('panoramica del documento: pagine, lingua, titoli su cui andare', async a => {
+  const l = [{ t: 'Uno', s: riga(40, 250, 'Testo che segue il primo titolo della prova') }, { t: '' }, { t: 'Due', s: riga(40, 250, 'Testo che segue il secondo titolo della prova') }], o = pages(l); o[1] = '<</Type/Catalog/Pages 2 0 R/Lang(en-GB)>>'; await a.open(makePdf(o), 'pano.pdf'); await a.key('Alt+Maiusc+d'); await a.until(`!$('modalbg').hidden`);
+  const t = await a.eval(`$('dlgBody').textContent`); for (const w of ['3 pagine', 'inglese', 'Ordine di lettura ricavato dalla posizione del testo', 'Senza testo: pagina 2']) ok(t.includes(w), `manca «${w}» in: ${t}`); eq(await a.eval(`[...$('dlgBody').querySelectorAll('button')].map(b=>b.textContent)`), ['Uno, pagina 1', 'Due, pagina 3']);
+  await a.eval(`[...$('dlgBody').querySelectorAll('button')].at(-1).click()`); await a.until(`$('modalbg').hidden`); await wait(100); eq(await a.eval(`[document.activeElement.textContent,Pv.page]`), ['Due', 2]);
+});
+prova('tutte le pagine arrivano allo screen reader, senza spostare focus e selezione', async a => {
+  const l = Array.from({ length: 60 }, (_, i) => ({ s: riga(40, 250, `Parola${i + 1} della pagina`) })); await a.open(makePdf(pages(l)), 'sessanta.pdf'); await a.until(TESTO, 8000, 0);
+  await a.eval(`const h=$('pdfPages').children[0].querySelector('h1'),p=$('pdfPages').children[0].querySelector('p');h.tabIndex=-1;h.focus();getSelection().selectAllChildren(p);return 1`); const prima = await a.eval(`getSelection().toString().trim()`);
+  await a.until(`Pv.texts.size===60`, 15000); eq(await a.eval(`[document.activeElement.textContent,getSelection().toString().trim(),Pv.page]`), ['Pagina 1', prima, 0]);
+  eq(await a.eval(`[...$('pdfPages').children].slice(0,3).map(e=>[e.getAttribute('role'),e.getAttribute('aria-label')])`), [1, 2, 3].map(n => ['region', `Pagina ${n} di 60`])); const { nodes } = await a.send('Accessibility.getFullAXTree'), t = nodes.filter(n => !n.ignored).map(n => n.name?.value || '').join('\n'); for (const n of [1, 30, 60]) ok(t.includes(`Parola${n} `), `la pagina ${n} non arriva allo screen reader`);
+});
+prova('documento lungo: oltre il limite c’è un pulsante per ogni pagina', async a => {
+  const l = Array.from({ length: 260 }, (_, i) => ({ s: riga(40, 250, `Parola${i + 1} della pagina`) })); await a.open(makePdf(pages(l)), 'lungo.pdf'); await a.until(`Pv.texts.size>=200&&!Pv.reading`, 25000); ok(await a.eval(`Pv.texts.size<=203`), 'troppe pagine tenute');
+  eq(await a.eval(`$('pdfPages').children[250].querySelector('button').textContent`), 'Carica il testo della pagina 251'); eq(await a.eval(`$('pdfPages').children[250].querySelector('button').tabIndex`), -1);
+  await a.eval(`const b=$('pdfPages').children[250].querySelector('button');b.focus({preventScroll:true});b.click();return 1`); await a.until(`$('pdfPages').children[250].textContent.includes('Parola251')`); eq(await a.eval(QUI), 'Pagina 251 di 260'); ok(await a.eval(`!$('pdfPages').children[250].querySelector('button')`));
+  // Andando in giro non si accumulano pagine, e quelle tolte ritrovano il pulsante.
+  for (let p = 255; p > 204; p -= 5) { await a.eval(`pdfGoTo(arg)`, p); await a.until(TESTO, 8000, p); } ok(await a.eval(`Pv.texts.size<=206`), 'troppe pagine tenute'); ok(await a.eval(`[...$('pdfPages').children].every(e=>e.querySelector('.pdf-text,button'))`), 'una pagina senza testo e senza pulsante');
+});
+prova('con axe-core nessun difetto A o AA, con tutti i temi', async a => {
+  const { AXE } = process.env, fs = await import('node:fs'); if (!AXE || !fs.existsSync(AXE)) { console.log('  axe-core: SALTATA, si indica con AXE=percorso di axe.min.js'); return; } await a.send('Runtime.evaluate', { expression: fs.readFileSync(AXE, 'utf8') });
+  const t = async dove => { for (const [theme, contrast] of [['light', false], ['dark', false], ['light', true], ['dark', true]]) { await a.eval(`prefs.theme=arg[0];prefs.contrast=arg[1];applyPrefs();return 1`, [theme, contrast]); await wait(350); const r = await a.send('Runtime.evaluate', { expression: `axe.run(document,{runOnly:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}).then(r=>JSON.stringify(r.violations.map(v=>[v.id,v.nodes.length,v.nodes[0].html.slice(0,160),v.nodes[0].failureSummary])))`, awaitPromise: true, returnByValue: true }); eq(r.result.value, '[]', `${dove}, ${theme}${contrast ? ', contrasto' : ''}`); } };
+  await a.eval(`setMode('pdf')`); await t('senza documento'); await a.open(makePdf(brani()), 'axe.pdf'); await a.until(TESTO, 8000, 1); await t('con documento'); await a.eval(`runCommand('pdOverview');return 1`); await a.until(`!$('modalbg').hidden`); await t('panoramica');
+});
+prova('a 320 pixel si usa tutto senza scorrere di lato', async a => {
+  await a.open(makePdf(brani()), 'stretto.pdf'); await a.until(TESTO, 8000, 0); ok(await a.eval(`document.documentElement.scrollWidth<=innerWidth`), 'la finestra scorre di lato');
+  eq(await a.eval(`return [...$('pdfBar').querySelectorAll('button,input')].filter(b=>b.offsetWidth).filter(b=>{const r=b.getBoundingClientRect();return r.left<0||r.right>innerWidth||r.width<24||r.height<24}).map(b=>b.getAttribute('aria-label')||b.textContent||b.id)`), []);
+}, { width: 320, height: 640 });
 // Il testo sopra le pagine.
 const riga = (x, y, t, n = 11) => `BT /F ${n} Tf ${x} ${y} Td (${t}) Tj ET `;
 const brani = () => pages([{ t: 'Titolo grande', s: riga(40, 250, 'Questa riga arriva quasi fino al bordo e la pa-') + riga(40, 236, 'rola divisa continua qui sotto, con la fine.') + riga(40, 200, 'Secondo paragrafo della pagina.') }, { t: 'Altra pagina', s: riga(40, 250, 'Testo della pagina due.') }]);

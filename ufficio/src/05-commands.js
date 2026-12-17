@@ -21,10 +21,14 @@ def('wxp','File',[
 def('d','File',[['pdCopy','Scarica una copia del PDF','export','Ctrl+S',{g:1,short:'Scarica copia'}]]);
 def('d','Pagine',[
  ['pdGoto','Vai alla pagina','goto','Ctrl+G',{short:'Vai alla pagina'}],
- ['pdNext','Pagina successiva','down','',{short:'Pagina dopo'}],
- ['pdPrev','Pagina precedente','up','',{short:'Pagina prima'}],
+ ['pdNext','Pagina successiva','down','Alt+PgGiù',{short:'Pagina dopo'}],
+ ['pdPrev','Pagina precedente','up','Alt+PgSu',{short:'Pagina prima'}],
  ['pdFirst','Prima pagina','front','',{short:'Prima pagina'}],
  ['pdLast','Ultima pagina','back','',{short:'Ultima pagina'}],
+ ['pdNextHeading','Vai al titolo successivo','down','Alt+Maiusc+PgGiù',{short:'Titolo dopo'}],
+ ['pdPrevHeading','Vai al titolo precedente','up','Alt+Maiusc+PgSu',{short:'Titolo prima'}],
+ ['pdDescribe','Descrivi la pagina','speak','Alt+Maiusc+I',{short:'Descrivi pagina'}],
+ ['pdOverview','Panoramica del documento: pagine, titoli, avvisi','speak','Alt+Maiusc+D',{short:'Panoramica'}],
  ['pdFitWidth','Adatta alla larghezza','autofit','',{short:'Larghezza'}],
  ['pdFitPage','Pagina intera nella vista','zoomFit','',{short:'Pagina intera'}],
  ['pdTurnRight','Ruota la vista a destra','rotR','',{short:'Ruota a destra'}],
