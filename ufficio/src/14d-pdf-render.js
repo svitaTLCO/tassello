@@ -150,9 +150,9 @@ function pdfGap(parts,f){const n=f.wide?2:1,g=parts.filter(p=>typeof p==='number
 // Arabo ed ebraico si disegnano da sinistra a destra, quindi i pezzi arrivano al contrario: si rimettono nell'ordine di lettura, con le forme normali delle lettere.
 const PDF_RTL=/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/,pdfPlainText=t=>/[\uFB00-\uFDFF\uFE70-\uFEFC]/.test(t)?t.replace(/[\uFB00-\uFDFF\uFE70-\uFEFC]+/g,x=>x.normalize('NFKC')):t;
 function pdfLogical(l){const t=l.join('');if(!PDF_RTL.test(t))return pdfPlainText(t);const kind=l.map(x=>PDF_RTL.test(x)?2:/[\p{L}\p{N}]/u.test(x)?1:0);if(l.length>1){const rtl=kind.filter(k=>k===2).length>=kind.filter((k,i)=>k===1&&!/\d/.test(l[i])).length,flip=(a,b)=>{for(b--;a<b;a++,b--){[l[a],l[b]]=[l[b],l[a]];[kind[a],kind[b]]=[kind[b],kind[a]]}},runs=k=>{for(let i=0;i<l.length;i++)if(kind[i]===k){let e=i;for(let j=i;j<l.length&&(kind[j]===k||!kind[j]);j++)if(kind[j]===k)e=j;flip(i,e+1);i=e}};if(rtl){flip(0,l.length);runs(1)}else runs(2)}return pdfPlainText(l.join(''))}
-// La tela si chiede sempre calcolata dal processore: sulla scheda grafica il testo piccolo perde le aste, e non si guadagna tempo.
-// Anche la tela passata a pdfRender va creata così.
-const pdfCanvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d',{willReadFrequently:true});return c};
+// Sotto l'ingrandimento 1,5 la tela si chiede calcolata dal processore: sulla scheda grafica il testo piccolo perde le aste. Sopra, la scheda è più veloce.
+// Anche la tela passata a pdfRender va creata con questa funzione.
+const pdfCanvas=(w,h,scale=1)=>{const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d',{willReadFrequently:scale<1.5});return c};
 // Cede il passo al browser. setTimeout aspetterebbe almeno 4 ms ogni volta; un messaggio no.
 const pdfYield=()=>globalThis.scheduler?.yield?scheduler.yield():typeof MessageChannel==='function'?new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();r()};c.port2.postMessage(0)}):new Promise(r=>setTimeout(r,0));
 // Toglie le fermate di colore che stanno già sulla retta fra la prima e l'ultima del tratto, entro mezzo livello.
@@ -165,9 +165,9 @@ class PdfPainter{
  restore(){this.flush();if(this.extra){this.extra--;return}if(this.stack.length<=this.floor)return;this.s=this.stack.pop();this.c.restore()}
  at(m){this.c.setTransform(m[0],m[1],m[2],m[3],m[4]-this.ox,m[5]-this.oy)}
  // Prepara il canvas a disegnare: matrice, opacità e fusione. Con una maschera attiva si disegna su un foglio a parte, che flush riporta sulla pagina.
- brush(m,alpha,box){const s=this.s,f=this.soft;if(f&&f.unit!==this.unit){const hit=b=>!b||!box||b[0]<box[2]+1&&box[0]<b[2]+1&&b[1]<box[3]+1&&box[1]<b[3]+1;if(f.seen.length>200||f.seen.some(hit))this.flush();else f.unit=this.unit}if(this.soft)this.soft.seen.push(box);if(this.piece&&(this.piece.unit!==this.unit||this.piece.alpha!==alpha))this.flush();if(this.knock)this.openPiece(alpha);else if(s.smask&&!this.soft&&!this.piece)this.openSoft(box);this.at(m);const on=this.piece;this.c.globalAlpha=on?1:alpha;this.c.globalCompositeOperation=on||this.soft?'source-over':s.bm}
+ brush(m,alpha,box){const s=this.s,f=this.soft;if(f&&f.unit!==this.unit){const hit=b=>!b||!box||b[0]<box[2]+1&&box[0]<b[2]+1&&b[1]<box[3]+1&&box[1]<b[3]+1;if(f.seen.length>200||f.seen.some(hit))this.flush();else f.unit=this.unit}if(this.soft)this.soft.seen.push(box);if(this.piece&&(this.piece.unit!==this.unit||this.piece.alpha!==alpha))this.flush();if(this.piece)this.fit(this.piece.f,box);else if(this.soft)this.fit(this.soft,box);else if(this.knock)this.openPiece(alpha,box);else if(s.smask)this.openSoft(box);this.at(m);const on=this.piece;this.c.globalAlpha=on?1:alpha;this.c.globalCompositeOperation=on||this.soft?'source-over':s.bm}
  // Dentro un gruppo knockout ogni oggetto prende il posto dei precedenti: si disegna da solo su un foglio, poi si ritaglia la sua forma e si aggiunge il suo colore.
- openPiece(alpha){const b=this.whole(this.s.box)||{x:0,y:0,w:1,h:1},s=this.s,f=this.sheet(b);this.piece={f,alpha,unit:this.unit,bm:s.bm,mask:s.smask}}
+ openPiece(alpha,box){const b=this.room(box)||{x:0,y:0,w:1,h:1},s=this.s,f=this.sheet(b);this.piece={f,alpha,unit:this.unit,bm:s.bm,mask:s.smask}}
  punch(f,alpha,bm,mask){const k=this.knock,b=f.b,c=this.c,put=(c,cv,x,y,op,a=1)=>{c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation=op;c.globalAlpha=a;c.drawImage(cv,x,y)};let u=f.cv;
   if(mask||bm!=='source-over'&&k.below){const t=this.makeCanvas(b.w,b.h),q=t.getContext('2d');put(q,u,0,0,'source-over');if(mask)put(q,mask.cv,mask.x-b.x,mask.y-b.y,'destination-in');u=t;if(bm!=='source-over'&&k.below){const t=this.makeCanvas(b.w,b.h),q=t.getContext('2d');put(q,k.below.cv,k.below.x-b.x,k.below.y-b.y,'source-over');put(q,u,0,0,bm,alpha);put(q,f.cv,0,0,'destination-in');u=t;alpha=1}}
   put(c,f.cv,b.x-this.ox,b.y-this.oy,'destination-out');put(c,u,b.x-this.ox,b.y-this.oy,'lighter',alpha)}
@@ -176,7 +176,10 @@ class PdfPainter{
  sheet(b){const keep=[this.c,this.ox,this.oy,this.soft,this.knock,this.piece],cv=this.makeCanvas(b.w,b.h);this.c=cv.getContext('2d');this.ox=b.x;this.oy=b.y;this.soft=this.knock=this.piece=null;return {cv,b,back:()=>{[this.c,this.ox,this.oy,this.soft,this.knock,this.piece]=keep}}}
  // Riporta un foglio sulla pagina, dopo averlo passato dalla maschera.
  lay(f,alpha,bm,mask){if(this.knock)return this.punch(f,alpha,bm,mask);if(mask){const c=f.cv.getContext('2d');c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='destination-in';c.drawImage(mask.cv,mask.x-f.b.x,mask.y-f.b.y)}this.at([1,0,0,1,0,0]);this.c.globalAlpha=alpha;this.c.globalCompositeOperation=bm;this.c.drawImage(f.cv,f.b.x,f.b.y)}
- openSoft(box){const b=this.whole(this.s.box);if(!b)return;const f=this.sheet(b);this.soft={...f,mask:this.s.smask,bm:this.s.bm,unit:this.unit,seen:[box]}}
+ // Un foglio nasce grande quanto l'oggetto; se poi lo stesso oggetto esce dai bordi, diventa grande quanto tutta l'area visibile.
+ room(b){return this.whole(b?[b[0]-1,b[1]-1,b[2]+1,b[3]+1]:this.s.box)}
+ fit(f,box){const n=this.room(box),o=f.b;if(!n||n.x>=o.x&&n.y>=o.y&&n.x+n.w<=o.x+o.w&&n.y+n.h<=o.y+o.h)return;const b=this.whole(this.s.box),cv=this.makeCanvas(b.w,b.h),c=cv.getContext('2d');c.drawImage(f.cv,o.x-b.x,o.y-b.y);Object.assign(f,{cv,b});this.c=c;this.ox=b.x;this.oy=b.y}
+ openSoft(box){const b=this.room(box);if(!b)return;const f=this.sheet(b);this.soft={...f,mask:this.s.smask,bm:this.s.bm,unit:this.unit,seen:[box]}}
  flush(){const k=this.piece;if(k){k.f.back();this.punch(k.f,k.alpha,k.bm,k.mask)}const f=this.soft;if(!f)return;f.back();this.lay(f,1,f.bm,f.mask)}
  // Disegna fn su un foglio suo e lo posa tutto insieme: serve ai gruppi trasparenti e ai motivi.
  async group(box,fn,alpha,bm,mask,seed){this.flush();const b=this.whole(box);if(!b)return;const under=this.c.canvas,ux=this.ox,uy=this.oy,f=this.sheet(b),keep=[this.floor,this.extra];if(seed&&under)this.c.drawImage(under,ux-b.x,uy-b.y);this.floor=this.stack.length;this.extra=0;let err=null;try{await fn()}catch(e){err=e}
@@ -243,7 +246,7 @@ class PdfPainter{
  hairline(p,box){const s=this.s;if(s.fill.none)return;this.brush(s.m,s.ca,box);this.pen(1/pdfScaleOf(s.m),true);this.c.strokeStyle=s.fill.css;this.c.stroke(p)}
  // La penna: mai più sottile di un punto dello schermo. k riporta lo spessore alle misure della matrice in uso.
  pen(w,plain){const c=this.c,s=this.s;c.lineWidth=w;c.lineCap=plain?'butt':['butt','round','square'][s.cap]||'butt';c.lineJoin=plain?'miter':['miter','round','bevel'][s.join]||'miter';c.miterLimit=Math.max(1,s.miter);c.setLineDash(plain?[]:s.dash);c.lineDashOffset=s.phase}
- strokePath(p,m,lw,box){const s=this.s,f=s.stroke;if(f.none)return;if(s.OP&&f.mix)this.warn('sovrastampa');if(f.pattern){const w=Math.abs(lw)*pdfScaleOf(m)*(s.join?1:2);return this.shaped('stroke',[box[0]-w,box[1]-w,box[2]+w,box[3]+w],s.CA,()=>this.strokePath(p,m,lw,box))}const w=s.smask?Math.abs(lw)*pdfScaleOf(m)*(s.join?1:Math.max(1,s.miter))+1:0;this.brush(m,s.CA,[box[0]-w,box[1]-w,box[2]+w,box[3]+w]);this.pen(Math.max(Math.abs(lw),1/pdfScaleOf(m)));this.c.strokeStyle=f.css;this.c.stroke(p)}
+ strokePath(p,m,lw,box){const s=this.s,f=s.stroke;if(f.none)return;if(s.OP&&f.mix)this.warn('sovrastampa');if(f.pattern){const w=Math.abs(lw)*pdfScaleOf(m)*(s.join?1:2);return this.shaped('stroke',[box[0]-w,box[1]-w,box[2]+w,box[3]+w],s.CA,()=>this.strokePath(p,m,lw,box))}const w=s.smask||this.knock||this.piece||this.soft?Math.abs(lw)*pdfScaleOf(m)*(s.join?1:Math.max(1,s.miter))+1:0;this.brush(m,s.CA,[box[0]-w,box[1]-w,box[2]+w,box[3]+w]);this.pen(Math.max(Math.abs(lw),1/pdfScaleOf(m)));this.c.strokeStyle=f.css;this.c.stroke(p)}
 
  // Colori: which è fill oppure stroke. Dentro un glifo Type 3 senza colori propri (d1) i comandi di colore non contano.
  async space(which,name){if(this.mono)return;const cs=await pdfColorSpace(this.doc,name,this.res);this.s[which]={cs,...this.ink(cs?cs.rgb(cs.initial):[0,0,0]),pattern:null,none:!!cs?.none}}
@@ -489,7 +492,7 @@ function pdfSplitOps(w){if(w.length>12)return null;for(let n=Math.min(3,w.length
 
 // Disegna una pagina su un canvas grande come pdfViewport(page,scale). Le pagine di un documento si disegnano una alla volta.
 // Restituisce gli avvisi della pagina e i testi nell'ordine di disegno, con matrice e larghezza in punti della pagina.
-async function pdfRender(doc,page,ctx,{scale=1,signal=null,makePath=()=>new Path2D(),makeCanvas=pdfCanvas,yieldMs=12,annots=true}={}){if(typeof page==='number')page=doc.pages[page];if(!page?.box)throw pdfError('pagina-mancante','Questa pagina non esiste');if(!ctx)throw pdfError('tela-mancante','Il browser non ha dato lo spazio per disegnare');if(!(scale>0&&scale<1e5))throw pdfError('scala-non-valida','Ingrandimento non valido');
+async function pdfRender(doc,page,ctx,{scale=1,signal=null,makePath=()=>new Path2D(),makeCanvas=(w,h)=>pdfCanvas(w,h,scale),yieldMs=12,annots=true}={}){if(typeof page==='number')page=doc.pages[page];if(!page?.box)throw pdfError('pagina-mancante','Questa pagina non esiste');if(!ctx)throw pdfError('tela-mancante','Il browser non ha dato lo spazio per disegnare');if(!(scale>0&&scale<1e5))throw pdfError('scala-non-valida','Ingrandimento non valido');
  const turn=doc.drawing,halt=()=>{if(signal?.aborted)throw pdfError('interrotto','Disegno interrotto')};halt();let free,quit;doc.drawing=new Promise(r=>free=r);
  // Chi è in fila e viene annullato se ne va subito; il suo posto si libera quando tocca a lui.
  if(turn)try{await Promise.race([turn,new Promise(r=>{quit=r;signal?.addEventListener('abort',r)})]);signal?.removeEventListener('abort',quit);halt()}catch(e){turn.then(free);throw e}
