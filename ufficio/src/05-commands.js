@@ -29,6 +29,8 @@ def('d','Pagine',[
  ['pdPrevHeading','Vai al titolo precedente','up','Alt+Maiusc+PgSu',{short:'Titolo prima'}],
  ['pdDescribe','Descrivi la pagina','speak','Alt+Maiusc+I',{short:'Descrivi pagina'}],
  ['pdOverview','Panoramica del documento: pagine, titoli, avvisi','speak','Alt+Maiusc+D',{short:'Panoramica'}],
+ ['pdBack','Torna al punto di prima, dopo un collegamento','back','Alt+←',{short:'Torna indietro'}],
+ ['pdSide','Mostra o togli segnalibri e miniature','nav','',{short:'Segnalibri e miniature',quiet:1,toggle:()=>paneSt('pdSidePane')!=='off'}],
  ['pdFitWidth','Adatta alla larghezza','autofit','',{short:'Larghezza'}],
  ['pdFitPage','Pagina intera nella vista','zoomFit','',{short:'Pagina intera'}],
  ['pdTurnRight','Ruota la vista a destra','rotR','',{short:'Ruota a destra'}],

@@ -47,7 +47,7 @@ export function makePdf(objs, { trailer = '/Root 1 0 R', head = '%PDF-1.7\n%\xe2
     else { const s = typeof o.s === 'string' ? Buffer.from(o.s, 'latin1') : Buffer.from(o.s); add(`<<${o.d || ''}/Length ${s.length}>>\nstream\n`); add(s); add('\nendstream'); }
     add('\nendobj\n');
   }
-  const start = pos, nums = Object.keys(at).map(Number).sort((a, b) => a - b), size = Math.max(...nums) + 1;
+  const start = pos, nums = Object.keys(at).map(Number).sort((a, b) => a - b), size = nums.at(-1) + 1;
   let x = 'xref\n' + (prev ? '' : '0 1\n0000000000 65535 f \n');
   for (const n of nums) x += `${n} 1\n${String(at[n]).padStart(10, '0')} 00000 n \n`;
   const last = prev ? /startxref\s+(\d+)\s+%%EOF\s*$/.exec(latin(prev))[1] : null;

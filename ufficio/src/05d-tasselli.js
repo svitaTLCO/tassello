@@ -8,16 +8,17 @@ const PANES={
  cmtPane:{mode:'w',title:'Commenti',icon:'comment',side:'right',w:300,min:230,max:480,head:'.nav-head',unit:['commento','commenti'],count:()=>parseInt($('cmtCount').textContent)||0,
   on:()=>!!state.showComments,set:v=>toggleComments(v),focus:()=>($('cmtList').querySelector('button')||$('cmtAdd')).focus(),regions:()=>[$('cmtPane')]},
  pgSidePane:{mode:'p',title:'Pagine e cornici',icon:'page',side:'left',w:232,min:190,max:420,head:'.pane-head',focus:()=>$('pgPages').focus(),regions:()=>[$('pgPages'),$('pgFrames')]},
- pgPropsPane:{mode:'p',title:'Proprietà',icon:'gear',side:'right',w:320,min:250,max:480,head:'.pane-head',focus:()=>(focusables($('pgProps'))[0]||$('pgProps')).focus(),regions:()=>[$('pgProps')]}};
+ pgPropsPane:{mode:'p',title:'Proprietà',icon:'gear',side:'right',w:320,min:250,max:480,head:'.pane-head',focus:()=>(focusables($('pgProps'))[0]||$('pgProps')).focus(),regions:()=>[$('pgProps')]},
+ pdSidePane:{mode:'d',title:'Segnalibri e miniature',icon:'nav',side:'left',w:250,min:190,max:440,tes:true,head:'.pane-head',unit:['segnalibro','segnalibri'],count:()=>Pv.marks.length,focus:()=>(Pv.side==='marks'&&$('pdfMarks').hidden?$('pdfMarkTab'):$(Pv.side==='marks'?'pdfMarks':'pdfThumbs')).focus(),regions:()=>[$('pdSidePane')]}};
 const PANE_SAY={open:'aperto',tessera:'ridotto a tessera',off:'tolto dal piano'};
 const layoutOf=()=>prefs.layout||(prefs.layout={});
-function paneState(id){const L=layoutOf(),d=PANES[id];if(!L[id])L[id]={side:d.side,w:d.w,tes:false,off:false};return L[id]}
+function paneState(id){const L=layoutOf(),d=PANES[id];if(!L[id])L[id]={side:d.side,w:d.w,tes:!!d.tes,off:false};return L[id]}
 const panesOf=m=>Object.keys(PANES).filter(id=>PANES[id].mode===m);
 const paneOn=id=>{const d=PANES[id];return d.on?d.on():!paneState(id).off};
 const paneSt=id=>!paneOn(id)?'off':paneState(id).tes?'tessera':'open';
 // Ogni riquadro riceve una tessera (il riquadro ridotto), una fuga da trascinare e due pulsanti nell'intestazione.
 for(const [id,d] of Object.entries(PANES)){const el=$(id);
- el.insertAdjacentHTML('beforebegin',`<button type="button" class="tessera" id="${id}Tes" aria-controls="${id}" aria-expanded="false" data-tip="Espandi ${esc(d.title)}" hidden>${ICON(d.icon)}<span class="badge" aria-hidden="true"></span><span class="vt" aria-hidden="true">${esc(d.title)}</span></button>`);
+ el.insertAdjacentHTML('beforebegin',`<button type="button" class="tessera" id="${id}Tes" aria-controls="${id}" aria-expanded="false" data-tip="Espandi ${esc(d.title)}" hidden>${ICON(d.icon)}<span class="vt" aria-hidden="true">${esc(d.title)}</span> <span class="badge" aria-hidden="true"></span></button>`);
  el.insertAdjacentHTML('afterend',`<div class="sep" id="${id}Sep" data-pane="${id}" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="${id}" aria-label="Larghezza del riquadro ${esc(d.title)}" aria-valuemin="${d.min}" aria-valuemax="${d.max}" hidden></div>`);
  el.querySelector(d.head).insertAdjacentHTML('beforeend',`<button type="button" class="pane-btn" data-pane-act="collapse" aria-label="Riduci a tessera il riquadro ${esc(d.title)}" data-tip="Riduci a tessera"></button><button type="button" class="pane-btn" data-pane-act="menu" aria-haspopup="menu" aria-expanded="false" aria-label="Opzioni del riquadro ${esc(d.title)}" data-tip="Sposta, riduci o togli">${ICON('more')}</button>`)}
 // Disposizione: a sinistra dell'area centrale gli ordini 0, 2, 4…, a destra 102, 104…; la fuga sta tra riquadro e centro.
@@ -26,7 +27,7 @@ function placePane(id,order){const s=paneState(id),d=PANES[id],st=paneSt(id),el=
  el.style.order=tes.style.order=order;sep.style.order=left?order+1:order-1;tes.dataset.side=s.side;el.style.setProperty('--w',s.w+'px');
  el.hidden=st!=='open';sep.hidden=st!=='open';tes.hidden=st!=='tessera';sep.setAttribute('aria-valuenow',s.w);sep.setAttribute('aria-valuetext',s.w+' pixel');
  el.querySelector('[data-pane-act=collapse]').innerHTML=ICON(left?'left':'right')}
-function paneBadges(){for(const [id,d] of Object.entries(PANES)){const n=d.count&&safe(d.count)||0,tes=$(id+'Tes');tes.querySelector('.badge').textContent=n?String(n):'';tes.setAttribute('aria-label',`${d.title}, riquadro ridotto${n?`: ${n} ${d.unit[n===1?0:1]}`:''}. Espandi`)}}
+function paneBadges(){for(const [id,d] of Object.entries(PANES)){const n=d.count&&safe(d.count)||0,tes=$(id+'Tes');tes.querySelector('.badge').textContent=n?String(n):'';tes.setAttribute('aria-label',`${d.title}${n?`, ${n} ${d.unit[n===1?0:1]}`:''}, riquadro ridotto. Espandi`)}}
 for(const id of ['navCount','cmtCount'])new MutationObserver(paneBadges).observe($(id),{childList:true,characterData:true,subtree:true});
 // Quando un riquadro sparisce con il focus dentro, il focus torna al documento, al foglio o alla pagina.
 function workFocus(){if(isWord())restoreWordFocus();else if(isPage())pageFocus();else if(isPdf())pdfFocus();else $('gridScroll').focus()}

@@ -7,20 +7,23 @@ const PDF_BULLET=/^(?:[•◦▪▫‣⁃●○■□◆➢✓·*–—•-]|\(?
 const pdfMid=l=>{const s=l.slice().sort((a,b)=>a-b);return s[s.length>>1]??0};
 
 async function pdfRead(doc,page,{signal=null,first=false}={}){const n=typeof page==='number'?page:doc.pages.indexOf(page),pg=doc.pages[n],{texts,warnings,photo,lost}=await pdfPageText(doc,pg,{signal,first});
- const halt=()=>{if(signal?.aborted||doc.closed)throw pdfError('interrotto','Lettura interrotta')},view=pdfViewport(pg,1/(pg.unit>0&&pg.unit<1e4?pg.unit:1),false).matrix,root=await doc.get(doc.trailer.get('Root')),{fields,notes,byRef}=await pdfFields(doc,pg,view),form=new Set(fields.filter(f=>!f.sign).map(f=>f.annot));halt();
- const use=texts.filter(t=>!t.artifact&&!t.outside&&!form.has(t.annot)),all=pdfPieces(use,view),size=l=>l.reduce((s,p)=>s+p.text.length,0);let order='dedotto',blocks=null,rest=all,left=fields;
+ const halt=()=>{if(signal?.aborted||doc.closed)throw pdfError('interrotto','Lettura interrotta')},view=pdfViewport(pg,1/(pg.unit>0&&pg.unit<1e4?pg.unit:1),false).matrix,root=await doc.get(doc.trailer.get('Root')),{fields,notes,links,byRef}=await pdfFields(doc,pg,view),form=new Set(fields.filter(f=>!f.sign).map(f=>f.annot));halt();
+ const use=texts.filter(t=>!t.artifact&&!t.outside&&!form.has(t.annot)),all=pdfPieces(use,view,links),size=l=>l.reduce((s,p)=>s+p.text.length,0);let order='dedotto',blocks=null,rest=all,left=fields;
  const z=doc.pause();if(z)await z;const tags=all.length||fields.length||photo?(await pdfTags(doc)).get(n):null;halt();
  if(tags){const r=pdfTagged(tags,all,byRef);if(r.blocks.length&&size(r.used)>=size(all)*.5){order='tag';blocks=r.blocks;const seen=new Set(r.used),had=new Set(r.fields);rest=all.filter(p=>!seen.has(p));left=fields.filter(f=>!had.has(f))}}
  blocks=[...(blocks||[]),...await pdfInfer(doc,rest,left),...notes];halt();
+ for(const l of pdfLeaves({blocks}))for(const r of l.runs)if(r.link)r.link.text=(r.link.text||'')+r.text;for(const l of links)if(l.text)l.text=l.text.trim();
  const lang=await doc.key(root,'Lang'),text=blocks.some(b=>b.kind!=='field'&&(b.text.trim()||b.alt));
- return {order,lang:lang instanceof PdfStr?pdfLang(pdfText(lang)):'',scan:!text&&photo>=.5&&!lost,unreadable:lost>.3||lost>0&&!text,blocks,warnings}}
+ return {order,lang:lang instanceof PdfStr?pdfLang(pdfText(lang)):'',scan:!text&&photo>=.5&&!lost,unreadable:lost>.3||lost>0&&!text,blocks,links,warnings}}
 // Il testo semplice: un blocco per riga, le celle separate da tabulazioni.
 const pdfAsText=r=>r.blocks.map(b=>b.kind==='field'?`${b.alt}: ${b.text}`:b.kind==='note'?`Nota${b.alt?' di '+b.alt:''}: ${b.text}`:b.text||b.alt||'').join('\n');
 const pdfLang=s=>/^[a-zA-Z]{2,3}([-_][a-zA-Z0-9]{2,8})*$/.test(s)?s.replace(/_/g,'-'):'';
 
 // Le scritte diventano pezzi. Dove c'è uno spazio largo (colonne o celle scritte insieme) si dividono; i puntini di guida degli indici si tolgono.
-function pdfPieces(texts,view){const all=[];for(const t of texts){const m=pdfMul(t.matrix,view),v=t.vertical,dx=v?-m[2]:m[0],dy=v?-m[3]:m[1],size=Math.hypot(m[2],m[3])||1,s=t.steps,ang=Math.atan2(dy,dx);if(!m.every(Number.isFinite))continue;
-  const add=(from,to)=>{const raw=t.text.slice(from,to),cut=raw.trimStart(),text=cut.trimEnd();if(!text)return;const a=from+raw.length-cut.length,b=a+text.length;let x0=0,x1=t.width;if(s){x0=Infinity;x1=-Infinity;for(let i=2*a;i<2*b;i++){if(s[i]<x0)x0=s[i];if(s[i]>x1)x1=s[i]}}all.push({t,from:a,to:b,text,l0:x0,l1:x1,ox:m[4],oy:m[5],size,ang,sl:a>0||raw.length>cut.length,sr:b<t.text.length||cut.length>text.length})};
+function pdfPieces(texts,view,links=[]){const all=[],over=pdfOver(links);for(const t of texts){const m=pdfMul(t.matrix,view),v=t.vertical,dx=v?-m[2]:m[0],dy=v?-m[3]:m[1],size=Math.hypot(m[2],m[3])||1,s=t.steps,ang=Math.atan2(dy,dx);if(!m.every(Number.isFinite))continue;
+  const put=(from,to,link)=>{const raw=t.text.slice(from,to),cut=raw.trimStart(),text=cut.trimEnd();if(!text)return;const a=from+raw.length-cut.length,b=a+text.length;let x0=0,x1=t.width;if(s){x0=Infinity;x1=-Infinity;for(let i=2*a;i<2*b;i++){if(s[i]<x0)x0=s[i];if(s[i]>x1)x1=s[i]}}all.push({t,from:a,to:b,text,l0:x0,l1:x1,ox:m[4],oy:m[5],size,ang,sl:a>0||raw.length>cut.length,sr:b<t.text.length||cut.length>text.length,link})},near=over&&over(t),
+   // Dove cambia il link, la scritta si divide.
+   add=near?(from,to)=>{for(let a=from,was=near(a),i=a+1;i<=to;i++){const l=i<to?near(i):null;if(i===to||l!==was){put(a,i,was);a=i;was=l}}}:put;
   let at=0;if(s)for(const k of t.text.matchAll(/(?:[.·_…]\s*){5,}|\s+/g)){const a=k.index,b=a+k[0].length;if(k[0].trim()){add(at,a);at=b}else if(a&&b<t.text.length&&Math.abs(s[2*b-1]-s[2*a])>1.5*size){add(at,a);at=b}}add(at,t.text.length)}
  // Pezzi con la stessa direzione: si raddrizzano insieme, così anche una pagina storta o girata ha righe orizzontali.
  const turns=new Map();for(const p of all){const k=((Math.round(p.ang*18/Math.PI)%36)+36)%36;(turns.get(k)||turns.set(k,[]).get(k)).push(p)}
@@ -30,7 +33,7 @@ function pdfPieces(texts,view){const all=[];for(const t of texts){const m=pdfMul
  return all.filter(p=>!p.t.hidden||!seen.has(cell({y:p.y-4,dir:p.dir},(p.x0+p.x1)/2))&&!seen.has(cell({y:p.y+4,dir:p.dir},(p.x0+p.x1)/2)))}
 
 // Mette in fila i pezzi e decide che cosa c'è fra l'uno e l'altro: niente, uno spazio, o un a capo da ricucire.
-function pdfFlow(list){const runs=[];let a=null,last=null;for(const p of list){if(p.say==='')continue;const r={t:p.t,from:p.from,to:p.to,text:p.say??p.text};if(p.lang)r.lang=p.lang;if(p.title)r.title=p.title;
+function pdfFlow(list){const runs=[];let a=null,last=null;for(const p of list){if(p.say==='')continue;const r={t:p.t,from:p.from,to:p.to,text:p.say??p.text};if(p.lang)r.lang=p.lang;if(p.title)r.title=p.title;if(p.link)r.link=p.link;
   if(a){const s=Math.max(a.size,p.size),near=a.dir===p.dir&&Math.abs(a.y-p.y)<.5*s,wide=PDF_CJK.test(last.text.slice(-1))&&PDF_CJK.test(r.text[0]),gap=near?Math.max(p.x0-a.x1,a.x0-p.x1):Infinity;
    if(near){if(a.sr||p.sl||gap>(wide?.9:.18)*s)last.text+=' '}
    else if(/­$/.test(last.text)||/\p{L}[-‐]$/u.test(last.text)&&/^\p{Ll}/u.test(r.text)){last.text=last.text.slice(0,-1);last.to=Math.max(last.from,last.to-1)}
@@ -124,14 +127,15 @@ function pdfTagged(leaves,pieces,byRef){const by=new Map(),loose=new Map(),block
  return {blocks:out,used,fields}}
 
 // Campi dei moduli e note: nome, valore e posizione. byRef: dal numero dell'oggetto al campo.
-async function pdfFields(doc,page,view){const fields=[],notes=[],byRef=new Map(),raw=await doc.get(page.dict.get('Annots'));if(!Array.isArray(raw))return {fields,notes,byRef};
+async function pdfFields(doc,page,view){const fields=[],notes=[],links=[],byRef=new Map(),raw=await doc.get(page.dict.get('Annots'));if(!Array.isArray(raw))return {fields,notes,links,byRef};
  for(let i=0;i<raw.length&&i<20000;i++){const w=doc.pause();if(w)await w;const a=await doc.get(raw[i]);if(!(a instanceof PdfDict)||Number(await doc.key(a,'F'))&34)continue;const kind=(await doc.key(a,'Subtype'))?.name,say=async(d,k,n=5000)=>{const v=await doc.key(d,k);return v instanceof PdfStr?pdfText(v).slice(0,n):''};
+  if(kind==='Link'){const box=await doc.box(await doc.key(a,'Rect'));if(box&&links.length<5000)links.push({box,...await pdfAct(doc,a),alt:pdfClean(await say(a,'Contents',500))});continue}
   if(kind!=='Widget'){if(/^(Text|Highlight|Underline|StrikeOut|Squiggly|Stamp|Caret|Ink|Square|Circle|Line|Polygon|PolyLine)$/.test(kind)&&notes.length<500){const text=(await say(a,'Contents')).trim();if(text)notes.push({kind:'note',text,alt:await say(a,'T',200),runs:[{text}]})}continue}
   const b=await doc.box(await doc.key(a,'Rect'));let name='',type,v,tip='',flags=0;for(let d=a,n=0;n<32&&d instanceof PdfDict;d=await doc.key(d,'Parent'),n++){const t=await say(d,'T',200);name||=t.replace(/\[\d+\]$/,'');tip||=await say(d,'TU',500);type??=(await doc.key(d,'FT'))?.name;v??=await doc.key(d,'V');flags||=Number(await doc.key(d,'Ff'))||0}
   if(!b||!type)continue;let text;if(type==='Btn'){const on=(await doc.key(a,'AS'))?.name;if(flags&65536){tip||=await say(await doc.key(a,'MK'),'CA',200);text='pulsante'}else text=(flags&32768?'scelta ':'casella ')+(on&&on!=='Off'?'':'non ')+'selezionata'}else if(type==='Sig')text=v?'firma presente':'firma mancante';
   else{const l=[];for(const x of Array.isArray(v)?v.slice(0,50):[v])l.push(x instanceof PdfStr?pdfText(x):x instanceof PdfName?x.name:x instanceof PdfStream?pdfText(new PdfStr((await doc.stream(x)).slice(0,5000))):'');text=flags&8192&&type==='Tx'?'nascosto':l.filter(Boolean).join(', ').slice(0,5000)||'vuoto'}
   const r=pdfBounds(view,b),f={annot:i,sign:type==='Sig',x0:r[0],x1:r[2],y0:r[1],y1:r[3],y:r[1]+(r[3]-r[1])*.7,block:{kind:'field',alt:tip||name||'campo senza nome',text,runs:[{text}]}};fields.push(f);if(raw[i] instanceof PdfRef)byRef.set(raw[i].num,f)}
- return {fields,notes,byRef}}
+ return {fields,notes,links,byRef}}
 
 // Ricerca. Testo e parole cercate si riducono alla stessa forma: legature sciolte, accenti composti, virgolette semplici. odd segna i tratti cambiati, per tornare alle posizioni vere.
 const PDF_ODD=/(?:[^\t\n -~«»°À-įı-ıĴ-ľŁ-ňŊ-ž]|[^](?=\p{M}))\p{M}*/gu,PDF_HITS=10000,PDF_LIKE={'’':"'",'‘':"'",'‛':"'",'“':'"','”':'"','„':'"','‐':'-','‑':'-','–':'-','—':'-','­':'','​':''};
@@ -152,3 +156,32 @@ function pdfSearcher(doc){const pages=[],word=/[\p{L}\p{N}_]/u;let kept=0;
     hits.push({page:i,leaf,start:x-o,end:y-o,before,hit:p.text.slice(x,y),after});total++;a=b}
    halt();by[i]=hits;if(onPage)onPage(i,hits);halt();const w=doc.pause();if(w){await w;halt()}}
   return {hits:by.flat(),blind,more}}}}
+
+// Link e segnalibri. Un link ha {box,text,alt} e una fra queste cose: url (indirizzo ammesso), dest (da dare a pdfDest), named (pagina dopo, prima…), why (perché non si può aprire).
+// Per ogni scritta dice quali lettere stanno sotto un link. Le fasce orizzontali evitano di confrontare tutto con tutto.
+function pdfOver(links){if(!links.length)return null;const bands=new Map();for(const l of links.slice(0,1000)){const a=Math.floor(l.box[1]/16),b=Math.min(a+500,Math.floor(l.box[3]/16));for(let i=a;i<=b;i++)(bands.get(i)||bands.set(i,[]).get(i)).push(l)}
+ return t=>{const [a,b,c,d,e,f]=t.matrix,k=Math.hypot(a,b)||1,s=t.steps,v=t.vertical,h=Math.hypot(c,d)||1,ux=v?-c/h:a/k,uy=v?-d/h:b/k,ox=e+(v?0:c*.3),oy=f+(v?0:d*.3),y0=Math.floor(Math.min(oy,oy+uy*t.width)/16),y1=Math.min(y0+500,Math.floor(Math.max(oy,oy+uy*t.width)/16)),x0=Math.min(ox,ox+ux*t.width),x1=Math.max(ox,ox+ux*t.width),l=new Set();
+  for(let i=y0;i<=y1;i++)for(const z of bands.get(i)||[])if(z.box[0]<x1+1&&z.box[2]>x0-1)l.add(z);if(!l.size)return null;const at=p=>{const x=ox+ux*p,y=oy+uy*p;for(const z of l)if(x>=z.box[0]&&x<=z.box[2]&&y>=z.box[1]&&y<=z.box[3])return z};
+  if(!s){const z=at(t.width/2);return ()=>z}return i=>at((s[2*i]+s[2*i+1])/2)}}
+const pdfClean=s=>s.replace(/[\p{Cc}\p{Cf}\s]+/gu,' ').trim();
+const PDF_ACT={JavaScript:'esegue uno script',Launch:'avvia un programma',GoToR:'porta a un altro file',GoToE:'porta a un altro file',SubmitForm:'invia dati',ImportData:'importa dati',ResetForm:'svuota un modulo',Sound:'riproduce un suono',Movie:'riproduce un video',Rendition:'riproduce un video'};
+async function pdfAct(doc,d){const a=await doc.key(d,'A');if(d.has('Dest'))return {dest:d.get('Dest')};if(!(a instanceof PdfDict))return {why:'non porta da nessuna parte'};const s=(await doc.key(a,'S'))?.name;if(s==='GoTo'&&a.has('D'))return {dest:a.get('D')};
+ if(s==='URI'){const u=await doc.key(a,'URI');let t=u instanceof PdfStr?new TextDecoder().decode(u.bytes.subarray(0,8000)).trim():'';if(/^www\./i.test(t))t='https://'+t;try{const x=new URL(t);if(/^(https?|mailto|tel):$/.test(x.protocol))return {url:x.href}}catch(e){return {why:'l’indirizzo non è valido'}}return {why:'l’indirizzo è di un tipo non permesso'}}
+ if(s==='Named'){const n=(await doc.key(a,'N'))?.name;if(/^(Next|Prev|First|Last)Page$/.test(n))return {named:n}}return {why:PDF_ACT[s]||'usa un’azione non prevista'}}
+// Un albero di nomi o di numeri, tutto in fila: coppie chiave, valore. Regge cicli e dimensioni assurde.
+async function pdfTree(doc,root,field){const out=[],seen=new Set(),stack=[root];while(stack.length&&out.length<4e5){const w=doc.pause();if(w)await w;let d=stack.pop();if(d instanceof PdfRef){if(seen.has(d.num))continue;seen.add(d.num);d=await doc.get(d)}if(!(d instanceof PdfDict))continue;const l=await doc.key(d,field),k=await doc.key(d,'Kids');if(Array.isArray(l))for(let i=0;i+1<l.length;i+=2)out.push([l[i],l[i+1]]);if(Array.isArray(k))for(let i=k.length;i--;)if(k[i] instanceof PdfRef)stack.push(k[i])}return out}
+const pdfRaw=s=>{let t='';for(const c of s.bytes.subarray(0,4000))t+=String.fromCharCode(c);return t};
+async function pdfNames(doc){const out=new Map(),root=await doc.get(doc.trailer.get('Root')),old=await doc.key(root,'Dests'),names=await doc.key(root,'Names');if(names instanceof PdfDict)for(const [k,v] of await pdfTree(doc,names.get('Dests'),'Names')){const s=k instanceof PdfRef?await doc.get(k):k;if(s instanceof PdfStr&&!out.has(pdfRaw(s)))out.set(pdfRaw(s),v)}if(old instanceof PdfDict)for(const [k,v] of old.map)if(!out.has(k))out.set(k,v);return out}
+// Destinazione: {page,at}, con at il punto in alto a sinistra in coordinate del PDF (null dove non è detto); null se non porta a una pagina.
+async function pdfDest(doc,v){for(let n=0;n<8;n++){if(v instanceof PdfRef)v=await doc.get(v);if(v instanceof PdfStr||v instanceof PdfName){const names=await (doc.names??=pdfNames(doc));v=names.get(v instanceof PdfName?v.name:pdfRaw(v))}else if(v instanceof PdfDict)v=v.get('D');else break}if(!Array.isArray(v))return null;
+ const l=[];for(const x of v.slice(0,6))l.push(x instanceof PdfRef&&l.length?await doc.get(x):x);const [p,kind,...k]=l,page=p instanceof PdfRef?doc.pages.findIndex(x=>x.ref?.num===p.num):Number.isInteger(p)&&p>=0&&p<doc.pages.length?p:-1;if(page<0)return null;
+ const num=x=>Number.isFinite(x)&&Math.abs(x)<1e6?x:null,t=kind?.name,[x,y]=t==='XYZ'?[num(k[0]),num(k[1])]:t==='FitR'?[num(k[0]),num(k[3])]:/^FitB?H$/.test(t)?[null,num(k[0])]:/^FitB?V$/.test(t)?[num(k[0]),null]:[null,null];return {page,at:x===null&&y===null?null:[x,y]}}
+// Segnalibri in fila, ognuno con il suo livello: {title,level,kids,open,dest|url|named|why}.
+async function pdfOutline(doc){const out=[],root=await doc.key(await doc.get(doc.trailer.get('Root')),'Outlines'),seen=new Set(),stack=[];if(!(root instanceof PdfDict))return out;const top=(await doc.get(doc.trailer.get('Root'))).get('Outlines');if(top instanceof PdfRef)seen.add(top.num);stack.push([root.get('First'),1]);
+ while(stack.length&&out.length<5e4){const w=doc.pause();if(w)await w;const [ref,level]=stack.pop();if(!(ref instanceof PdfRef)||seen.has(ref.num))continue;seen.add(ref.num);const d=await doc.get(ref);if(!(d instanceof PdfDict))continue;const t=await doc.key(d,'Title'),kids=d.get('First') instanceof PdfRef&&!seen.has(d.get('First').num);
+  out.push({title:t instanceof PdfStr?pdfClean(pdfText(new PdfStr(t.bytes.subarray(0,2000)))).slice(0,500)||'Senza titolo':'Senza titolo',level,kids,open:kids&&Number(await doc.key(d,'Count'))>0,...await pdfAct(doc,d)});stack.push([d.get('Next'),level]);if(kids)stack.push([d.get('First'),Math.min(level+1,100)])}return out}
+// Numeri di pagina scritti nel documento («iv», «A-3»), oppure null se sono quelli normali.
+async function pdfLabels(doc){const root=await doc.get(doc.trailer.get('Root')),tree=root instanceof PdfDict&&root.get('PageLabels');if(!tree)return null;const list=(await pdfTree(doc,tree,'Nums')).filter(([k])=>Number.isInteger(k)&&k>=0).sort((a,b)=>a[0]-b[0]),n=doc.pages.length,out=[];let at=0,now={pre:'',kind:'D',from:0,st:1};
+ for(let i=0;i<n;i++){while(at<list.length&&list[at][0]<=i){const d=await doc.get(list[at][1]);if(d instanceof PdfDict){const st=Number(await doc.key(d,'St')),p=await doc.key(d,'P');now={pre:p instanceof PdfStr?pdfClean(pdfText(new PdfStr(p.bytes.subarray(0,200)))).slice(0,40):'',kind:(await doc.key(d,'S'))?.name,from:list[at][0],st:st>0&&st<1e9?Math.floor(st):1}}at++}
+  const v=now.st+i-now.from,k=now.kind;let s='';if(k==='D')s+=v;else if(/^r$/i.test(k)){if(v>4999)s+=v;else{let x=v;for(const [m,c] of [[1e3,'m'],[900,'cm'],[500,'d'],[400,'cd'],[100,'c'],[90,'xc'],[50,'l'],[40,'xl'],[10,'x'],[9,'ix'],[5,'v'],[4,'iv'],[1,'i']])while(x>=m){s+=c;x-=m}if(k==='R')s=s.toUpperCase()}}else if(/^a$/i.test(k)){const r=Math.ceil(v/26);s=r>20?String(v):String.fromCharCode((k==='a'?97:65)+(v-1)%26).repeat(r)}out.push(now.pre+s||String(i+1))}
+ return out.every((s,i)=>s===String(i+1))?null:out}

@@ -162,7 +162,7 @@ kbd{font:600 11px/1 'Segoe UI',system-ui,sans-serif;display:inline-block;padding
 .tessera[data-side=left]{margin-right:var(--gap)}.tessera[data-side=right]{margin-left:var(--gap)}
 .tessera .badge{min-width:20px;height:20px;padding:0 5px;border-radius:var(--r-sm);background:var(--accent);color:var(--on-solid);font-size:12px;font-weight:700;display:grid;place-items:center}
 .tessera .badge:empty{display:none}
-.tessera .vt{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:600;white-space:nowrap}
+.tessera .vt{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:600;white-space:nowrap;order:1}
 .sep{flex:0 0 var(--gap);align-self:stretch;display:grid;place-items:center;cursor:col-resize;touch-action:none;border-radius:var(--r-xs);position:relative}
 .sep::after{content:'';position:absolute;inset:0 calc(var(--gap)/2 - 12px)}.sep.h::after{inset:calc(var(--gap)/2 - 12px) 0}
 .sep::before{content:'';width:4px;height:40px;max-height:60%;border-radius:2px;background:var(--accent);opacity:0;transition:opacity .12s}
@@ -646,7 +646,7 @@ html:not([data-mode=word]) .w-only,html:is([data-mode=impagina],[data-mode=pdf])
 @media (max-width:760px){.pg-tpl{grid-template-columns:1fr}.pg-tpl-view{display:none}}
 .pg-print{display:none}
 @media (forced-colors:active){#pgOver .sel-box{stroke:Highlight}#pgOver .handle{fill:Canvas;stroke:Highlight}.lb-item[aria-selected=true]{outline:2px solid Highlight}}
-@media (max-width:900px){.pg-work{flex-direction:column;gap:var(--gap);overflow:auto}.pg-view{min-height:300px;flex:none;order:0!important}}
+@media (max-width:900px){.pdf-work{flex-direction:column;gap:var(--gap)}.pdf-view{min-height:300px;order:0!important}.pg-work{flex-direction:column;gap:var(--gap);overflow:auto}.pg-view{min-height:300px;flex:none;order:0!important}}
 @media print{html[data-mode=impagina] #app,html[data-mode=impagina] .msg,html[data-mode=impagina] .tip{display:none!important}html[data-mode=impagina] .pg-print{display:block!important}.pg-pp{position:relative;overflow:hidden;break-after:page}.pg-pp:last-child{break-after:auto}.pg-pp>svg{display:block}
  .pg-sr{position:absolute;left:0;top:0;width:100%;font-size:2px;line-height:1;border-collapse:collapse}.pg-sr,.pg-sr *{color:transparent!important;background:none!important;border:0!important;padding:0!important}}
 /* App PDF. */
@@ -664,5 +664,9 @@ html[data-contrast=high][data-theme=dark][data-mode=pdf]{--accent-text:#e0c8ff;-
 .pdf-text,.pdf-text *{position:absolute;left:0;top:0;margin:0;padding:0;border:0;width:0;height:0;font:10px/10px sans-serif;letter-spacing:0;white-space:pre;text-decoration:none;text-transform:none;text-indent:0;color:transparent;list-style:none;display:block}
 .pdf-text{transform-origin:0 0;cursor:text}.pdf-text :is(abbr,span){position:static;display:inline}.pdf-text .b{display:inline-block;vertical-align:top;transform-origin:0 0;direction:ltr}.pdf-text ::selection{background:rgba(60,120,230,.35);color:transparent}.pdf-text .say{width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.pdf-text :focus{outline:0}.pdf-text :focus-visible .b{background:rgba(60,120,230,.28)}
 .pdf-load{position:absolute;left:8px;top:8px;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}.pdf-load:focus{width:auto;height:auto;padding:6px 10px;clip-path:none}
+.pdf-side{background:var(--surface)}.pdf-tabs{display:flex;gap:4px;flex:1}.pdf-tabs [aria-selected=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
+.pdf-panel{flex:1;min-height:0;display:flex;flex-direction:column}.pdf-panel[hidden]{display:none}.pdf-panel>.lb{flex:1;position:relative}.pdf-panel>.lb>div{position:relative}.pdf-panel .lb-item{position:absolute;left:0;right:0}.pdf-panel .tw{width:18px;flex:none;text-align:center}
+.pdf-thumb{flex-direction:column;justify-content:flex-end;height:176px}.pdf-thumb canvas{box-shadow:0 1px 4px rgba(20,24,34,.35);background:#fff;max-width:100%}
+.pdf-text :is(.pdf-hit,.pdf-box){position:absolute;display:block;cursor:pointer}.pdf-hit:hover{background:rgba(60,120,230,.14)}.pdf-text .pdf-box:focus-visible{outline:2px solid #1d4ed8;background:rgba(60,120,230,.28)}
 .pdf-no input{width:5.5ch;height:26px;text-align:right}#pdfZoomInfo{min-width:4.5ch;text-align:center}
 </style></head>
