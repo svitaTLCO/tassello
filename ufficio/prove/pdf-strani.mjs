@@ -15,7 +15,7 @@ const { tolleranza, casi } = JSON.parse(fs.readFileSync(path.join(dir, 'elenco.j
 const NOTE = /^(file-riparato|font-sostituito|annotazioni|profilo-illeggibile)$/;
 // Qui il motore avvisa e lo studio no: una lettera senza testo noto e un pezzo di pagina mancante si dicono sempre.
 // Per ogni caso conta l'avviso giusto, non uno qualsiasi.
-const DICE = {
+const DICE = { 'q-mezzo-milione.pdf': 'annidamento',
   'xref-flusso-rovinato.pdf': 'file-riparato',
   'xref-flusso-w-assurdo.pdf': 'file-riparato',
   'oggetti-mancanti.pdf': 'risorsa-mancante',

@@ -575,7 +575,7 @@ caso('bomba-flate', 'ostili', '300 MB di spazi in pochi byte, con due Flate in f
 caso('immagine-smisurata', 'ostili', 'immagine dichiarata 100000 x 100000 con 10 byte di dati', 'evaluator.js maxImageSize', 1, { avviso: true }, (() => { const o = immagine(Buffer.alloc(10), '/Width 100000 /Height 100000 /BitsPerComponent 8 /ColorSpace /DeviceRGB'); o[4] = flusso('q 10 0 0 10 120 120 cm /I Do Q ' + SEGNO); return monta(o); })(), b => c(b, /\/Width 100000/));
 caso('pagina-smisurata', 'ostili', '/MediaBox di un milione di punti per lato', 'canvas della pagina', 1, { avviso: true, dimensioni: [1000000, 1000000], pixel: [] }, monta({ ...semplice, 3: semplice[3].replace('200 200]', '1000000 1000000]') }), b => c(b, /1000000 1000000/));
 caso('array-annidati', 'ostili', '50000 parentesi quadre aperte una dentro l’altra', 'parser.js getObj (ricorsivo)', 1, { avviso: true }, contenuto('[ '.repeat(50000) + '] '.repeat(50000) + 'pippo '), b => c(b, /(\[ ){1000}/));
-caso('q-mezzo-milione', 'ostili', 'mezzo milione di q senza Q', 'evaluator.js StateManager.save', 1, {}, monta(pagina(flusso(flate('q '.repeat(5e5) + SEGNO), '/Filter /FlateDecode'))), b => { const s = b.indexOf('stream\n') + 7; return zlib.inflateSync(b.subarray(s, b.indexOf('\nendstream', s))).length > 1e6; });
+caso('q-mezzo-milione', 'ostili', 'mezzo milione di q senza Q', 'evaluator.js StateManager.save', 1, { avviso: true }, monta(pagina(flusso(flate('q '.repeat(5e5) + SEGNO), '/Filter /FlateDecode'))), b => { const s = b.indexOf('stream\n') + 7; return zlib.inflateSync(b.subarray(s, b.indexOf('\nendstream', s))).length > 1e6; });
 
 // ---------- Scrittura ----------
 

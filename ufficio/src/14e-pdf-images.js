@@ -19,7 +19,7 @@ function pdfJpegHuff(b,p){const fast=new Uint16Array(512),max=new Int32Array(18)
 // Restituisce {w,h,n,data} con i campioni intercalati, un byte ciascuno, già passati da YCbCr a RGB o da YCCK a CMYK; null se non è un JPEG leggibile.
 // transform è ColorTransform del PDF, height l'altezza da usare se il JPEG non la dice, pause cede il controllo.
 async function pdfJpeg(b,{transform,height=0,warn=()=>{},pause=null,limit=PDF_LIMITS.image}={}){let p=0;const L=b.length,q=[],dc=[],ac=[],comps=[];while(p<L&&!(b[p]===255&&b[p+1]===0xD8))p++;p+=2;
- let W=0,H=0,prec=8,prog=false,adobe=-1,jfif=false,ri=0,hm=1,vm=1,cut=false,seen=false,acc=0,nb=0,end=false,dry=0,eob=0;const blk=new Int32Array(64);
+ let scans=0,W=0,H=0,prec=8,prog=false,adobe=-1,jfif=false,ri=0,hm=1,vm=1,cut=false,seen=false,acc=0,nb=0,end=false,dry=0,eob=0;const blk=new Int32Array(64);
  const fill=()=>{while(nb<=24){let c=0;if(end)dry++;else if(p>=L){end=true;dry++}else{c=b[p];if(c===255){const d=b[p+1];if(d===0)p+=2;else if(d===255){p++;continue}else{end=true;dry++;c=0}}else p++}acc=acc<<8|c;nb+=8}};
  const code=t=>{if(nb<16)fill();const e=t.fast[acc>>>(nb-9)&511];if(e){nb-=e>>8;return e&255}for(let l=10;l<=16;l++){const c=acc>>>(nb-l)&(1<<l)-1;if(c<=t.max[l]){nb-=l;return t.sym[c+t.off[l]]}}nb-=16;cut=true;return 0};
  const bits=s=>{if(nb<s)fill();nb-=s;return acc>>>nb&(1<<s)-1},ext=s=>{if(!s)return 0;const v=bits(s);return v<1<<(s-1)?v-(1<<s)+1:v};
@@ -34,7 +34,7 @@ async function pdfJpeg(b,{transform,height=0,warn=()=>{},pause=null,limit=PDF_LI
   else if(m===0xC0||m===0xC1||m===0xC2){if(comps.length)break;prog=m===0xC2;prec=b[s];H=b[s+1]<<8|b[s+2];W=b[s+3]<<8|b[s+4];const n=b[s+5];if(!H){for(let i=e;i+5<L;i++)if(b[i]===255&&b[i+1]===0xDC){H=b[i+4]<<8|b[i+5];break}H=H||height}if(!W||!H||!n||n>4||prec!==8&&prec!==12)return null;
    for(let i=0;i<n;i++){const k=s+6+i*3,h=b[k+1]>>4,v=b[k+1]&15;if(!h||!v||h>4||v>4)return null;comps.push({id:b[k],h,v,t:b[k+2]&3,q:null,pred:0})}if(!setup())return null}
   else if(m>0xC2&&m<0xD0&&m!==0xC4&&m!==0xC8&&m!==0xCC)return null;
-  else if(m===0xDA){if(!comps.length)return null;const n=b[s],sc=[];for(let i=0;i<n;i++){const c=comps.find(c=>c.id===b[s+1+i*2])||comps[i];if(!c)continue;const t=b[s+2+i*2];c.dc=dc[t>>4&3];c.ac=ac[t&3];c.q=c.q||q[c.t];sc.push(c)}
+  else if(m===0xDA){if(!comps.length)return null;if(++scans>100){cut=true;break}const n=b[s],sc=[];for(let i=0;i<n;i++){const c=comps.find(c=>c.id===b[s+1+i*2])||comps[i];if(!c)continue;const t=b[s+2+i*2];c.dc=dc[t>>4&3];c.ac=ac[t&3];c.q=c.q||q[c.t];sc.push(c)}
    const ss=b[s+1+n*2],se=Math.min(63,b[s+2+n*2]),ah=b[s+3+n*2]>>4,al=b[s+3+n*2]&15;p=e;if(!sc.length||sc.some(c=>!c.q||(!prog||!ss)&&!(prog&&ah)&&!c.dc||(!prog||ss)&&!c.ac)){cut=true;continue}seen=true;
    const [mid,k8]=scale(prec),one=sc.length===1,c0=sc[0],mx=one?c0.bw:c0.X/c0.h,my=one?c0.bh:c0.Y/c0.v,total=mx*my;let left=ri,next=0;acc=nb=dry=eob=0;end=false;for(const c of sc)c.pred=0;
    const base=(c,x,y)=>{const t=c.ac,f=t.fast,Q=c.q;let last=0;c.pred+=ext(code(c.dc)&15);for(let k=1;k<64;){if(nb<16)fill();const e=f[acc>>>(nb-9)&511];let rs;if(e){nb-=e>>8;rs=e&255}else rs=code(t);const z=rs&15;if(!z){if(rs<240)break;k+=16;continue}k+=rs>>4;if(k>63){cut=true;break}if(nb<z)fill();nb-=z;const v=acc>>>nb&(1<<z)-1;blk[PDF_ZIG[k]]=(v<1<<(z-1)?v-(1<<z)+1:v)*Q[k];last=k++}
@@ -91,15 +91,15 @@ function pdfJpxBlock(cb,w,h,orient,planes,style,T){const R=w+2,n=R*(h+2);if(T.f.
     if(style&32)for(let z=0;z<4;z++){s=cx[t=18];q=E[s];d=s&1;a-=q;if(c>>>16<q){if(a<q)cx[t]=U[s];else{d^=1;cx[t]=N[s]}a=q}else{c-=q<<16;if(a<32768)if(a<q){d^=1;cx[t]=N[s]}else cx[t]=U[s]}while(a<32768){if(!ct){if(D[p]===255){if(D[p+1]>143){c+=65280;ct=8}else{c+=D[++p]<<9;ct=7}}else{c+=D[++p]<<8;ct=8}}a<<=1;c<<=1;ct--}}
     for(let y=0,i=R+1;y<h;y++,i+=2)for(let x=0;x<w;x++,i++)F[i]&=~8192;bp--}
    kind=kind===2?0:kind+1;if(style&2)reset()}}}
-function pdfIdwt(a,w,h,u,v,rev){const X=u&1,Y=v&1;
+async function pdfIdwt(a,w,h,u,v,rev,pause){const X=u&1,Y=v&1,beat=Math.max(1,2e5/w|0);
  // Righe: con cicli scritti per esteso, perché qui passa quasi tutto il tempo.
  if(w===1){if(X)for(let y=0;y<h;y++)a[y]=rev?a[y]>>1:a[y]/2}
- else for(let y=0;y<h;y++){const s=y*w;if(rev){pdfRow53(a,s,w,X,-1);pdfRow53(a,s,w,1-X,1)}else{const K=1.230174104914001;for(let i=X;i<w;i+=2)a[s+i]*=K;for(let i=1-X;i<w;i+=2)a[s+i]/=K;pdfRow97(a,s,w,X,-.443506852043971);pdfRow97(a,s,w,1-X,-.882911075530934);pdfRow97(a,s,w,X,.052980118572961);pdfRow97(a,s,w,1-X,1.586134342059924)}}
+ else for(let y=0;y<h;y++){if(pause&&!(y%beat))await pause();const s=y*w;if(rev){pdfRow53(a,s,w,X,-1);pdfRow53(a,s,w,1-X,1)}else{const K=1.230174104914001;for(let i=X;i<w;i+=2)a[s+i]*=K;for(let i=1-X;i<w;i+=2)a[s+i]/=K;pdfRow97(a,s,w,X,-.443506852043971);pdfRow97(a,s,w,1-X,-.882911075530934);pdfRow97(a,s,w,X,.052980118572961);pdfRow97(a,s,w,1-X,1.586134342059924)}}
  if(h===1){if(Y)for(let x=0;x<w;x++)a[x]=rev?a[x]>>1:a[x]/2;return}
- const each=(odd,fn)=>{for(let i=odd;i<h;i+=2){const d=i*w,p=(i?i-1:1)*w,q=(i+1<h?i+1:i-1)*w;fn(d,p,q)}};
- if(rev){each(Y,(d,p,q)=>{for(let x=0;x<w;x++)a[d+x]-=a[p+x]+a[q+x]+2>>2});each(1-Y,(d,p,q)=>{for(let x=0;x<w;x++)a[d+x]+=a[p+x]+a[q+x]>>1});return}
- const K=1.230174104914001;each(Y,d=>{for(let x=0;x<w;x++)a[d+x]*=K});each(1-Y,d=>{for(let x=0;x<w;x++)a[d+x]/=K});
- for(const [o,k] of [[Y,-.443506852043971],[1-Y,-.882911075530934],[Y,.052980118572961],[1-Y,1.586134342059924]])each(o,(d,p,q)=>{for(let x=0;x<w;x++)a[d+x]+=k*(a[p+x]+a[q+x])})}
+ const each=async(odd,fn)=>{for(let i=odd,t=1;i<h;i+=2,t++){if(pause&&!(t%beat))await pause();const d=i*w,p=(i?i-1:1)*w,q=(i+1<h?i+1:i-1)*w;fn(d,p,q)}};
+ if(rev){await each(Y,(d,p,q)=>{for(let x=0;x<w;x++)a[d+x]-=a[p+x]+a[q+x]+2>>2});return each(1-Y,(d,p,q)=>{for(let x=0;x<w;x++)a[d+x]+=a[p+x]+a[q+x]>>1})}
+ const K=1.230174104914001;await each(Y,d=>{for(let x=0;x<w;x++)a[d+x]*=K});await each(1-Y,d=>{for(let x=0;x<w;x++)a[d+x]/=K});
+ for(const [o,k] of [[Y,-.443506852043971],[1-Y,-.882911075530934],[Y,.052980118572961],[1-Y,1.586134342059924]])await each(o,(d,p,q)=>{for(let x=0;x<w;x++)a[d+x]+=k*(a[p+x]+a[q+x])})}
 function pdfRow53(a,s,n,o,up){const e=s+n;let i=s+o;if(!o){a[i]+=up<0?-(a[s+1]*2+2>>2):a[s+1];i+=2}if(up<0)for(;i<e-1;i+=2)a[i]-=a[i-1]+a[i+1]+2>>2;else for(;i<e-1;i+=2)a[i]+=a[i-1]+a[i+1]>>1;if(i===e-1)a[i]+=up<0?-(a[i-1]*2+2>>2):a[i-1]}
 function pdfRow97(a,s,n,o,k){const e=s+n;let i=s+o;if(!o){a[i]+=2*k*a[s+1];i+=2}for(;i<e-1;i+=2)a[i]+=k*(a[i-1]+a[i+1]);if(i===e-1)a[i]+=2*k*a[i-1]}
 // Legge i riquadri del formato JP2, se ci sono, e poi il flusso di codice.
@@ -109,7 +109,7 @@ async function pdfJpx(b,{warn=()=>{},pause=null,limit=PDF_LIMITS.image,fit=()=>0
    if(t==='jp2h'&&!deep)box(s,e,1);else if(t==='jp2c'){at=s;return}
    else if(t==='colr'&&!color&&!icc){if(b[s]===1)color=u32(s+3)||100;else if(b[s]===2)icc=b.subarray(s+3,e)}
    else if(t==='pclr'){const m=u16(s),c=b[s+2],d=[...b.subarray(s+3,s+3+c)].map(v=>(v&127)+1);let q=s+3+c;pal={d,t:[]};for(let i=0;i<m&&q<e;i++)for(let j=0;j<c;j++){const w=d[j]>8?2:1;pal.t.push(w===2?u16(q):b[q]);q+=w}}
-   else if(t==='cmap'){map=[];for(let q=s;q+4<=e;q+=4)map.push([u16(q),b[q+2],b[q+3]])}
+   else if(t==='cmap'){map=[];for(let q=s;q+4<=e&&map.length<16;q+=4)map.push([u16(q),b[q+2],b[q+3]])}
    else if(t==='cdef'){cdef=[];for(let i=0,c=u16(s);i<c&&s+2+i*6+6<=e;i++)cdef.push([u16(s+2+i*6),u16(s+4+i*6),u16(s+6+i*6)])}
    if(n<8)return;p=e}};
  if(b[0]===255&&b[1]===0x4F)at=0;else{box(0,b.length,0);if(!(b[at]===255&&b[at+1]===0x4F))at=pdfFind(b,'\xff\x4f\xff\x51',0);if(at<0)return null}
@@ -143,13 +143,13 @@ async function pdfJpxCode(b,p,{warn,pause,limit,fit}){const u16=p=>b[p]<<8|b[p+1
  if(!C.length||!tiles.size||!main.cod&&![...tiles.values()].some(t=>t.cod))return null;
  // Intestazioni dei pacchetti raccolte nel preambolo: una serie di byte per ogni parte di quadro.
  let heads=null;if(ppm.length){ppm.sort((a,b)=>a[0]-b[0]);const a=pdfCat(...ppm.map(x=>x[1]));heads=[];for(let q=0;q+4<=a.length;){const n=(a[q]<<24|a[q+1]<<16|a[q+2]<<8|a[q+3])>>>0;heads.push(a.subarray(q+4,q+4+n));q+=4+n}}
- const ceil=(a,k)=>Math.ceil(a/2**k),cut=Math.min(pdfClamp(fit(X-X0,Y-Y0)|0,0,32),...[main,...tiles.values()].flatMap(t=>[t.cod,...t.coc]).filter(Boolean).map(c=>c.levels)),Q=2**cut;
- for(const c of C){c.x0=ceil(Math.ceil(X0/c.dx),cut);c.y0=ceil(Math.ceil(Y0/c.dy),cut);c.cw=ceil(Math.ceil(X/c.dx),cut)-c.x0;c.ch=ceil(Math.ceil(Y/c.dy),cut)-c.y0;if(c.cw<1||c.ch<1)return null;c.a=new Int32Array(c.cw*c.ch)}
- const across=Math.ceil((X-TX)/TW),down=Math.ceil((Y-TY)/TH),T={f:new Int32Array(4356),m:new Int32Array(4096),s:new Uint8Array(4096),d:new Uint8Array(8192),cx:new Uint8Array(19)};let got=0,work=0;
- for(const [t,o] of tiles){if(t>=across*down)continue;const cod=o.cod||main.cod;if(!cod){bad=true;continue}const tx=t%across,ty=t/across|0,x0=Math.max(TX+tx*TW,X0),y0=Math.max(TY+ty*TH,Y0),x1=Math.min(TX+(tx+1)*TW,X),y1=Math.min(TY+(ty+1)*TH,Y),precs=[],tc=[];
-  for(let c=0;c<C.length;c++){const I=C[c],k=o.coc[c]||o.cod||main.coc[c]||main.cod,q=o.qcc[c]||o.qcd||main.qcc[c]||main.qcd;if(!q){bad=true;break}const N=k.levels,roi=o.rgn[c]??main.rgn[c]??0,X0=Math.ceil(x0/I.dx),Y0=Math.ceil(y0/I.dy),X1=Math.ceil(x1/I.dx),Y1=Math.ceil(y1/I.dy),res=[];
+ let all=0;const ceil=(a,k)=>Math.ceil(a/2**k),cut=Math.min(pdfClamp(fit(X-X0,Y-Y0)|0,0,32),...[main,...tiles.values()].flatMap(t=>[t.cod,...t.coc]).filter(Boolean).map(c=>c.levels)),Q=2**cut;
+ for(const c of C){c.x0=ceil(Math.ceil(X0/c.dx),cut);c.y0=ceil(Math.ceil(Y0/c.dy),cut);c.cw=ceil(Math.ceil(X/c.dx),cut)-c.x0;c.ch=ceil(Math.ceil(Y/c.dy),cut)-c.y0;if(c.cw<1||c.ch<1)return null;if((all+=c.cw*c.ch)>1.6*limit){warn('immagine-troppo-grande');return null}}for(const c of C)c.a=new Int32Array(c.cw*c.ch);
+ const across=Math.ceil((X-TX)/TW),down=Math.ceil((Y-TY)/TH),T={f:new Int32Array(4356),m:new Int32Array(4096),s:new Uint8Array(4096),d:new Uint8Array(8192),cx:new Uint8Array(19)};let got=0,work=0,steps=0;
+ for(const [t,o] of tiles){if(t>=across*down)continue;const cod=o.cod||main.cod;if(!cod){bad=true;continue}const tx=t%across,ty=t/across|0,x0=Math.max(TX+tx*TW,X0),y0=Math.max(TY+ty*TH,Y0),x1=Math.min(TX+(tx+1)*TW,X),y1=Math.min(TY+(ty+1)*TH,Y),precs=[],tc=[];let here=0;
+  for(let c=0;c<C.length;c++){if(pause)await pause();const I=C[c],k=o.coc[c]||o.cod||main.coc[c]||main.cod,q=o.qcc[c]||o.qcd||main.qcc[c]||main.qcd;if(!q){bad=true;break}const N=k.levels,roi=o.rgn[c]??main.rgn[c]??0,X0=Math.ceil(x0/I.dx),Y0=Math.ceil(y0/I.dy),X1=Math.ceil(x1/I.dx),Y1=Math.ceil(y1/I.dy),res=[];
    for(let r=0;r<=N;r++){const d=N-r,[px,py]=k.pp?k.pp[Math.min(r,k.pp.length-1)]||[15,15]:[15,15],R={x0:ceil(X0,d),y0:ceil(Y0,d),x1:ceil(X1,d),y1:ceil(Y1,d),a:null};res.push(R);const w=R.x1-R.x0,h=R.y1-R.y0,keep=d>=cut;if(keep&&w>0&&h>0)R.a=k.rev?new Int32Array(w*h):new Float32Array(w*h);
-    const gx=Math.floor(R.x0/2**px),gy=Math.floor(R.y0/2**py),pw=w>0?ceil(R.x1,px)-gx:0,ph=h>0?ceil(R.y1,py)-gy:0;if(r&&(!px||!py)&&pw*ph)throw Error('JPX');if((work+=pw*ph)>2e6)throw Error('JPX');
+    const gx=Math.floor(R.x0/2**px),gy=Math.floor(R.y0/2**py),pw=w>0?ceil(R.x1,px)-gx:0,ph=h>0?ceil(R.y1,py)-gy:0;if(r&&(!px||!py)&&pw*ph)throw Error('JPX');if((here+=1+pw*ph)>2e5||(work+=1+pw*ph)>5e6)throw Error('JPX');if(!pw||!ph)continue;
     const bands=(r?[[1,0],[0,1],[1,1]]:[[0,0]]).map(([hx,hy],i)=>{const nb=r?d+1:d,f=v=>(a,o)=>Math.ceil((a-(o?2**(nb-1):0))/2**nb),g=f(),idx=r?3*(r-1)+1+i:0,[ep0,mu]=q.kind===1?q.s[0]:q.s[idx]||q.s.at(-1),ep=q.kind===1?ep0+nb-N:ep0,gain=hx+hy;return {x0:g(X0,hx),y0:g(Y0,hy),x1:g(X1,hx),y1:g(Y1,hy),hx,hy,o:hx&&hy?2:hx?1:0,planes:q.guard+ep-1,step:k.rev?1:q.kind?2**(I.prec+gain-ep)*(1+mu/2048):1}}),bx=r?px-1:px,by=r?py-1:py,cw=Math.min(k.cw,bx),ch=Math.min(k.ch,by);
     for(let j=0;j<ph;j++)for(let i=0;i<pw;i++)precs.push({c,r,p:j*pw+i,lay:0,x:Math.max(x0,(gx+i)*2**(px+d)*I.dx),y:Math.max(y0,(gy+j)*2**(py+d)*I.dy),make:()=>bands.map(B=>{const ax=Math.max(B.x0,(gx+i)*2**bx),ay=Math.max(B.y0,(gy+j)*2**by),zx=Math.min(B.x1,(gx+i+1)*2**bx),zy=Math.min(B.y1,(gy+j+1)*2**by);if(ax>=zx||ay>=zy)return null;const i0=ax>>cw,j0=ay>>ch,nw=(zx-1>>cw)-i0+1,nh=(zy-1>>ch)-j0+1;if((work+=nw*nh)>5e6)throw Error('JPX');const list=[];
       for(let y=0;y<nh;y++)for(let x=0;x<nw;x++)list.push({x,y,x0:Math.max(ax,i0+x<<cw),y0:Math.max(ay,j0+y<<ch),x1:Math.min(zx,i0+x+1<<cw),y1:Math.min(zy,j0+y+1<<ch),segs:[],lb:3,zero:-1,passes:0});return {B,list,inc:new PdfTagTree(nw,nh),zb:new PdfTagTree(nw,nh),R,keep,k,roi}}).filter(Boolean)})}
@@ -165,19 +165,21 @@ async function pdfJpxCode(b,p,{warn,pause,limit,fit}){const u16=p=>b[p]<<8|b[p+1
      const st=g.k.style;while(n>0){let s=cb.segs.at(-1);if(!s||s.passes>=s.max){const i=cb.passes,raw=st&1&&i>=10&&(i-10)%3<2;s={passes:0,parts:[],raw,max:st&4?1:st&1?i<10?10-i:raw?2-(i-10)%3:1:1e9};cb.segs.push(s)}const m=Math.min(n,s.max-s.passes);s.passes+=m;cb.passes+=m;n-=m;want.push([s,num(cb.lb+(31-Math.clz32(m)))])}}
    if(last===255&&!nb)q++;if(D[q]===255&&D[q+1]===0x92)q+=2;if(hd)hp=q;else dp=q;
    for(const [s,n] of want){if(dp+n>data.length){s.parts.push(data.subarray(dp));dp=data.length;done=bad=true;return}if(n)s.parts.push(data.subarray(dp,dp+n));dp+=n}};
-  const poc=o.poc||main.poc||[[0,0,cod.layers,33,C.length,cod.prog]];let steps=0;
-  try{for(const [r0,c0,l1,r1,c1,pr] of poc){if(done)break;const set=precs.filter(P=>P.r>=r0&&P.r<r1&&P.c>=c0&&P.c<c1),lay=Math.min(l1,cod.layers);
-   if(pr<2){set.sort(pr?(a,b)=>a.r-b.r:(a,b)=>a.r-b.r||a.c-b.c||a.p-b.p);const groups=[];if(pr)for(const P of set)(groups[P.r]=groups[P.r]||[]).push(P);else groups.push(set);for(const g of groups)if(g)for(let l=0;l<lay&&!done;l++)for(const P of g){if(P.lay!==l)continue;packet(P);if(done)break;if(!(++steps&255)&&pause)await pause()}}
-   else{set.sort(by[pr]||by[2]);for(const P of set){while(P.lay<lay&&!done){packet(P);if(!(++steps&255)&&pause)await pause()}if(done)break}}}}
+  const poc=o.poc||main.poc||[[0,0,cod.layers,33,C.length,cod.prog]];
+  // Giri a vuoto: ordini ripetuti e strati dichiarati senza dati hanno un tetto.
+  const turn=()=>{if(++steps>5e7){bad=done=true}return steps&255||!pause?null:pause()};
+  try{for(const [r0,c0,l1,r1,c1,pr] of poc){if(done)break;if(pause)await pause();steps+=precs.length;const set=precs.filter(P=>P.r>=r0&&P.r<r1&&P.c>=c0&&P.c<c1),lay=Math.min(l1,cod.layers);
+   if(pr<2){set.sort(pr?(a,b)=>a.r-b.r:(a,b)=>a.r-b.r||a.c-b.c||a.p-b.p);const groups=[];if(pr)for(const P of set)(groups[P.r]=groups[P.r]||[]).push(P);else groups.push(set);for(const g of groups)if(g)for(let l=0;l<lay&&!done;l++)for(const P of g){const w=turn();if(w)await w;if(done)break;if(P.lay===l)packet(P)}}
+   else{set.sort(by[pr]||by[2]);for(const P of set){while(P.lay<lay&&!done){packet(P);const w=turn();if(w)await w}if(done)break}}}}
   catch(e){if(e!==PDF_STOP)throw e;bad=true}
   if(precs.some(P=>P.lay<cod.layers)&&done)bad=true;
   // Blocchi di codice -> coefficienti, scritti già al loro posto fra le righe e le colonne della risoluzione.
   let n=0;for(const P of precs){if(!P.any)continue;for(const g of P.bands){if(!g.keep||!g.R.a)continue;const {B,R,k,roi}=g,A=R.a,w=R.x1-R.x0,low=P.r===0;
     for(const cb of g.list){if(!cb.passes)continue;const cw=cb.x1-cb.x0,ch=cb.y1-cb.y0,planes=B.planes+roi-cb.zero;if(planes<1||planes>30){if(planes>30)bad=true;continue}if(!(n++&7)&&pause)await pause();pdfJpxBlock(cb,cw,ch,B.o,planes,k.style,T);got++;const {m:M,s:S}=T,st=B.step/2,rs=2**roi*2;
      for(let y=0,i=0;y<ch;y++){const v=cb.y0+y;let o=low?(v-R.y0)*w+cb.x0-R.x0:(2*v+B.hy-R.y0)*w+2*cb.x0+B.hx-R.x0;const d=low?1:2;for(let x=0;x<cw;x++,i++,o+=d){let m=M[i];if(!m)continue;if(roi&&m>=rs)m=m/2**roi;if(k.rev){m=m>>1;A[o]=S[i]?-m:m}else A[o]=S[i]?-m*st:m*st}}cb.segs=null}}P.bands=null}
-  for(let c=0;c<C.length;c++){const {res,k}=tc[c];let a=res[0].a;for(let r=1;r<res.length&&res.length-1-r>=cut;r++){if(pause)await pause();const R=res[r];if(!R.a)continue;const w=R.x1-R.x0,h=R.y1-R.y0,l=res[r-1];if(a){const lw=l.x1-l.x0,lh=l.y1-l.y0;for(let y=0;y<lh;y++)for(let x=0,i=y*lw,o=(2*(l.y0+y)-R.y0)*w+2*l.x0-R.x0;x<lw;x++,i++,o+=2)R.a[o]=a[i]}pdfIdwt(R.a,w,h,R.x0,R.y0,k.rev);a=R.a}tc[c].a=a}
+  for(let c=0;c<C.length;c++){const {res,k}=tc[c];let a=res[0].a;for(let r=1;r<res.length&&res.length-1-r>=cut;r++){if(pause)await pause();const R=res[r];if(!R.a)continue;const w=R.x1-R.x0,h=R.y1-R.y0,l=res[r-1];if(a){const lw=l.x1-l.x0,lh=l.y1-l.y0;for(let y=0;y<lh;y++)for(let x=0,i=y*lw,o=(2*(l.y0+y)-R.y0)*w+2*l.x0-R.x0;x<lw;x++,i++,o+=2)R.a[o]=a[i]}await pdfIdwt(R.a,w,h,R.x0,R.y0,k.rev,pause);a=R.a}tc[c].a=a}
   const same=tc.length>2&&tc[0].a&&tc[1].a&&tc[2].a&&tc[0].a.length===tc[1].a.length&&tc[1].a.length===tc[2].a.length;if(pause)await pause();
-  if(cod.mct&&same){const [a,c,d]=tc.map(t=>t.a);if(tc[0].k.rev)for(let i=0;i<a.length;i++){const g=a[i]-(c[i]+d[i]>>2),r=d[i]+g;d[i]=c[i]+g;c[i]=g;a[i]=r}else for(let i=0;i<a.length;i++){const y=a[i],u=c[i],v=d[i];a[i]=y+1.402*v;c[i]=y-.344136286*u-.714136286*v;d[i]=y+1.772*u}}
-  for(let c=0;c<C.length;c++){const I=C[c],t=tc[c],a=t.a;if(!a)continue;const ax=ceil(t.X0,cut),ay=ceil(t.Y0,cut),w=ceil(t.X1,cut)-ax,h=ceil(t.Y1,cut)-ay,max=2**I.prec-1,mid=2**(I.prec-1),half=t.k.rev?0:.5;for(let y=0,i=0;y<h;y++){let o=(ay+y-I.y0)*I.cw+ax-I.x0;for(let x=0;x<w;x++,i++,o++){const v=Math.floor(a[i]+mid+half);I.a[o]=v<0?0:v>max?max:v}}t.a=null;for(const R of t.res)R.a=null}}
+  if(cod.mct&&same){const [a,c,d]=tc.map(t=>t.a);const rev=tc[0].k.rev;for(let i=0;i<a.length;){const e=Math.min(a.length,i+1e6);if(pause)await pause();if(rev)for(;i<e;i++){const g=a[i]-(c[i]+d[i]>>2),r=d[i]+g;d[i]=c[i]+g;c[i]=g;a[i]=r}else for(;i<e;i++){const y=a[i],u=c[i],v=d[i];a[i]=y+1.402*v;c[i]=y-.344136286*u-.714136286*v;d[i]=y+1.772*u}}}
+  for(let c=0;c<C.length;c++){const I=C[c],t=tc[c],a=t.a;if(!a)continue;const ax=ceil(t.X0,cut),ay=ceil(t.Y0,cut),w=ceil(t.X1,cut)-ax,h=ceil(t.Y1,cut)-ay,max=2**I.prec-1,mid=2**(I.prec-1),half=t.k.rev?0:.5;for(let y=0,i=0;y<h;y++){if(!(y&63)&&pause)await pause();let o=(ay+y-I.y0)*I.cw+ax-I.x0;for(let x=0;x<w;x++,i++,o++){const v=Math.floor(a[i]+mid+half);I.a[o]=v<0?0:v>max?max:v}}t.a=null;for(const R of t.res)R.a=null}}
  if(!got&&!bad&&[...tiles.values()].every(t=>!t.data.length))return null;if(bad||tiles.size<across*down)warn('immagine-incompleta');const f=C[0],w=Math.max(...C.map(c=>c.cw)),h=Math.max(...C.map(c=>c.ch));
  return {w,h,W:X-X0,H:Y-Y0,comps:C.map(c=>({a:c.a,prec:c.prec,cw:c.cw,ch:c.ch,dx:w/c.cw,dy:h/c.ch}))}}

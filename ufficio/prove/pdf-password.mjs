@@ -34,7 +34,7 @@ function new6(user, owner, R) {
 }
 const TIPI = { 'RC4 40': { V: 1, R: 2, n: 5 }, 'RC4 128': { V: 2, R: 3, n: 16, x: '/Length 128' }, 'RC4 V4': { V: 4, R: 4, n: 16, cfm: 'V2' }, 'AES 128': { V: 4, R: 4, n: 16, cfm: 'AESV2' }, 'AES 256 R5': { V: 5, R: 5, cfm: 'AESV3' }, 'AES 256': { V: 5, R: 6, cfm: 'AESV3' } };
 // Un PDF di una pagina cifrato nel modo indicato.
-function cifrato(nome, { user = '', owner = 'capo', P = -44, meta = true, x = '', pack = false } = {}) {
+function cifrato(nome, { user = '', owner = 'capo', P = -44, meta = true, x = '', perms = null, pack = false } = {}) {
   const t = TIPI[nome], k = t.R >= 5 ? new6(user, owner, t.R) : old(user, owner, t.R, t.n, P, meta);
   const enc = (data, num) => {
     if (t.cfm === 'AESV3') { const iv = crypto.randomBytes(16); return cat(iv, aes(256, k.key, iv, data)); }
@@ -42,7 +42,7 @@ function cifrato(nome, { user = '', owner = 'capo', P = -44, meta = true, x = ''
     if (t.cfm === 'AESV2') { const iv = crypto.randomBytes(16); return cat(iv, aes(128, ok, iv, data)); } return rc4(ok, data);
   };
   const h = b => `<${hex(b)}>`, cf = t.cfm ? `/CF<</StdCF<</CFM/${t.cfm}/AuthEvent/DocOpen>>>>/StmF/StdCF/StrF/StdCF` : '';
-  const E = `<</Filter/Standard/V ${t.V}/R ${t.R}/P ${P}/O ${h(k.O)}/U ${h(k.U)}${k.UE ? `/UE ${h(k.UE)}/OE ${h(k.OE)}` : ''}${cf}${t.x || ''}${meta ? '' : '/EncryptMetadata false'}>>`;
+  const E = `<</Filter/Standard/V ${t.V}/R ${t.R}/P ${P}/O ${h(k.O)}/U ${h(k.U)}${k.UE ? `/UE ${h(k.UE)}/OE ${h(k.OE)}` : ''}${perms === null ? '' : `/Perms ${h(aes(256, k.key, Buffer.alloc(16), cat(Buffer.from([perms & 255, perms >> 8 & 255, 255, 255, 255, 255, 255, 255]), 'Tadb', 'abcd'), false))}`}${cf}${t.x || ''}${meta ? '' : '/EncryptMetadata false'}>>`;
   const objs = { 1: '<</Type/Catalog/Pages 2 0 R/Metadata 6 0 R>>', 2: '<</Type/Pages/Kids[3 0 R]/Count 1>>', 3: '<</Type/Page/Parent 2 0 R/Contents 4 0 R>>', 4: { s: enc('contenuto', 4) }, 5: E,
     6: { d: '/Type/Metadata', s: meta ? enc('<xmp/>', 6) : '<xmp/>' }, 8: { d: '/Filter/Crypt', s: 'in chiaro' } };
   const trailer = `/Root 1 0 R/Encrypt 5 0 R/ID[${h(ID)}${h(ID)}]`;
@@ -70,4 +70,8 @@ test('senza crypto.subtle', async () => {
   try { await rejects(pdfOpen(cifrato('AES 128')), 'cifratura-non-disponibile'); await check(await pdfOpen(cifrato('RC4 128'))); eq((await pdfOpen(makePdf({ 1: '<</Type/Catalog/Pages 2 0 R>>', 2: '<</Type/Pages/Kids[3 0 R]>>', 3: '<</Type/Page>>' }))).pages.length, 1); }
   finally { Object.defineProperty(globalThis, 'crypto', c); }
 });
+test('lettere che la password vecchia non sa scrivere non si troncano', () => rejects(pdfOpen(cifrato('RC4 128', { user: 'AB' }), { password: 'Łɂ' }), 'password'));
+test('permessi cambiati a mano: valgono quelli cifrati', async () => { eq((await pdfOpen(cifrato('AES 256', { P: -44 | 8, perms: -44 & ~8 }))).canEdit, false); eq((await pdfOpen(cifrato('AES 256', { P: -44 & ~8, perms: -44 | 8 }))).canEdit, true); });
+test('cifratura che punta a un oggetto assente: avviso', async () => { const d = await pdfOpen(makePdf({ 1: '<</Type/Catalog/Pages 2 0 R>>', 2: '<</Type/Pages/Kids[3 0 R]/Count 1>>', 3: '<</Type/Page>>' }, { trailer: '/Root 1 0 R/Encrypt 77 0 R' })); ok(d.warnings.some(w => w.code === 'cifratura-illeggibile')); });
+test('metodo di cifratura sconosciuto: lo si dice', () => rejects(pdfOpen(bytes(latin(cifrato('AES 128')).replace('/CFM/AESV2', '/CFM/AESV9'))), 'cifratura-non-disponibile'));
 await run('Password');
