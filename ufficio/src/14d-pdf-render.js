@@ -131,17 +131,19 @@ async function pdfRaster(doc,b,{w,h,bpc,cs,dec,row,mask,ink,pause,cut,flat,want}
   // Con due o più di quattro inchiostri i colori passano da una funzione del PDF, che può essere lenta: ognuno si calcola una volta.
   far=!grid&&n>1&&n<7?new Map():null;let slow=0;
  // Quando si riduce, i casi comuni (1 bit, grigi, RGB) sommano i campioni senza passare dai colori: ch canali per casella, pop conta i bit accesi.
- const gray=pal&&pal.every((v,i)=>i&3?(i&3)===3?v===255||i>max*4+3:v===pal[i&~3]:true),ch=f>1&&!cutting?pal&&bits===1||gray?1:direct?3:0:0,tot=ch?new Float64Array(W*ch):null,tone=gray&&bits>1?Uint8Array.from({length:max+1},(_,v)=>pal[v*4]):null,pop=ch&&bits===1&&(fx===2||fx===4||fx%8===0)?Uint8Array.from({length:256},(_,v)=>{let k=0;for(;v;v&=v-1)k++;return k}):null;let seen=0;
+ const gray=pal&&pal.every((v,i)=>i&3?(i&3)===3?v===255||i>max*4+3:v===pal[i&~3]:true),three=direct||(pal&&!mask&&bits>1?[0,1,2].map(j=>Uint8Array.from({length:max+1},(_,v)=>pal[v*4+j])):null),ch=f>1&&!cutting?pal&&bits===1||gray?1:three?3:0:0,tot=ch?new Float64Array(W*ch):null,tone=gray&&bits>1?Uint8Array.from({length:max+1},(_,v)=>pal[v*4]):null,pop=ch&&bits===1&&fx>1?Uint8Array.from({length:256},(_,v)=>{let k=0;for(;v;v&=v-1)k++;return k}):null;let seen=0;
  const plain1=pal32&&bits===1&&!flat&&!line&&!cutting,zero=pal32&&pal32[0],one=pal32&&pal32[1];
  const beat=Math.max(1,Math.min(64,262144/w|0));for(let y=0;y<lines;y++){if(pause&&!(y%beat))await pause();const at=y*row,o=line||rgba;let p=line?0:y*w*4;
   if(pop){if(fx===2)for(let s=0,q=at,e=at+(w+7>>3);q<e;s+=4,q++){const v=b[q];tot[s]+=pop[v&192];tot[s+1]+=pop[v&48];tot[s+2]+=pop[v&12];tot[s+3]+=pop[v&3]}
    else if(fx===4)for(let s=0,q=at,e=at+(w+7>>3);q<e;s+=2,q++){const v=b[q];tot[s]+=pop[v&240];tot[s+1]+=pop[v&15]}
+   else if(fx&7)for(let s=0,x=0;x<w;s++){const z=Math.min(w,x+fx);let q=at+(x>>3),m=pop[b[q]&255>>(x&7)];const e=at+(z>>3);if(q===e)m-=pop[b[q]&255>>(z&7)];else{while(++q<e)m+=pop[b[q]];if(z&7)m+=pop[b[e]&~(255>>(z&7))]}tot[s]+=m;x=z}
    else for(let s=0,q=at,e=at+(w+7>>3),k=fx>>3;q<e;s++){let m=0;for(const z=Math.min(e,q+k);q<z;q++)m+=pop[b[q]];tot[s]+=m}
-   if(w&7){const v=b[at+(w>>3)],x=w&~7;for(let i=w&7;i<8;i++)if(v>>7-i&1){const s=(x+i)/fx|0;if(s<tot.length)tot[s]--}}}
+   if(w&7&&(fx===2||fx===4||!(fx&7))){const v=b[at+(w>>3)],x=w&~7;for(let i=w&7;i<8;i++)if(v>>7-i&1){const s=(x+i)/fx|0;if(s<tot.length)tot[s]--}}}
   // Bianco e nero (le scansioni): otto punti per byte, senza passare dai campioni.
   if(plain1){let q=p>>2,i=at;for(const e=q+(w&~7);q<e;i++){const v=b[i];if(v===0||v===255){px32.fill(v?one:zero,q,q+8);q+=8;continue}for(let k=128;k;k>>=1)px32[q++]=v&k?one:zero}for(let k=0;k<(w&7);k++)px32[q++]=b[i]>>7-k&1?one:zero;continue}
   let raw=line0;if(pop);else if(flat||bits===8&&wide===1)raw=b.subarray(at,at+w*n);else if(bits===8)for(let i=0,q=at;i<raw.length;i++,q+=wide)raw[i]=b[q];else for(let i=0,bit=0;i<raw.length;i++,bit+=bits)raw[i]=b[at+(bit>>3)]>>(8-bits-(bit&7))&max;
   if(ch){if(!pop){if(ch===1)for(let s=0,i=0;i<w;s++){let m=0;const e=Math.min(w,i+fx);if(tone)for(;i<e;i++)m+=tone[raw[i]];else for(;i<e;i++)m+=raw[i];tot[s]+=m}
+    else if(pal){const [A,B,C]=three;for(let s=0,i=0;i<w;s+=3){let r=0,g=0,u=0;for(const e=Math.min(w,i+fx);i<e;i++){const v=raw[i];r+=A[v];g+=B[v];u+=C[v]}tot[s]+=r;tot[s+1]+=g;tot[s+2]+=u}}
     else{const [A,B,C]=direct;for(let s=0,i=0,z=w*3;i<z;s+=3){let r=0,g=0,u=0;for(const e=Math.min(z,i+fx*3);i<e;i+=3){r+=A[raw[i]];g+=B[raw[i+1]];u+=C[raw[i+2]]}tot[s]+=r;tot[s+1]+=g;tot[s+2]+=u}}}
    seen++;if((y+1)%fy===0||y===lines-1){for(let s=0,q=Math.floor(y/fy)*W*4;s<W;s++,q+=4){const k=seen*(s===W-1?w-s*fx:fx);if(ch===3){rgba[q]=tot[s*3]/k;rgba[q+1]=tot[s*3+1]/k;rgba[q+2]=tot[s*3+2]/k;rgba[q+3]=255}
       else if(tone){rgba[q]=rgba[q+1]=rgba[q+2]=tot[s]/k;rgba[q+3]=255}else{const z=tot[s],o=k-z,a0=pal[3]*o,a1=pal[7]*z,a=a0+a1;if(a){for(let j=0;j<3;j++)rgba[q+j]=(pal[j]*a0+pal[4+j]*a1)/a;rgba[q+3]=a/k}}}tot.fill(0);seen=0}continue}
@@ -150,7 +152,7 @@ async function pdfRaster(doc,b,{w,h,bpc,cs,dec,row,mask,ink,pause,cut,flat,want}
   else if(direct){const [A,B,C]=direct;for(let i=0,q=p>>2,e=w*3;i<e;i+=3)px32[q++]=0xFF000000|C[raw[i+2]]<<16|B[raw[i+1]]<<8|A[raw[i]];p+=w*4}
   else for(let i=0;i<raw.length;i+=n,p+=4){let k=0;for(let j=0;j<n;j++)k=k*256+raw[i+j];if(k!==last||n>6){lc=far?.get(k);if(!lc){if(!(++slow&63)&&pause){const w=pause();if(w)await w}for(let j=0;j<n;j++)v[j]=luts[j][raw[i+j]];lc=cs.rgb(v);if(far){if(far.size>65536)far.clear();far.set(k,lc)}}last=k}o[p]=lc[0];o[p+1]=lc[1];o[p+2]=lc[2];o[p+3]=255}
   if(cutting){p=line?3:y*w*4+3;if(wide===2&&!flat)for(let i=0,q=at;i<raw.length;i+=n,p+=4){let hit=true;for(let j=0;j<n;j++,q+=2){const v=b[q]<<8|b[q+1];if(v<cut[2*j]||v>cut[2*j+1])hit=false}if(hit)o[p]=0}else for(let i=0;i<raw.length;i+=n,p+=4){let hit=true;for(let j=0;j<n&&hit;j++)hit=raw[i+j]>=cut[2*j]&&raw[i+j]<=cut[2*j+1];if(hit)o[p]=0}}
-  if(line){for(let i=0,x=0,s=0;i<w;i++,x+=4){const a=line[x+3];sum[s]+=line[x]*a;sum[s+1]+=line[x+1]*a;sum[s+2]+=line[x+2]*a;sum[s+3]+=a;sum[s+4]++;if((i+1)%fx===0)s+=5}
+  if(line){for(let x=0,s=0,z=w*4;x<z;s+=5){let r=0,g=0,u=0,t=0;const x0=x;for(const e=Math.min(z,x+fx*4);x<e;x+=4){const a=line[x+3];r+=line[x]*a;g+=line[x+1]*a;u+=line[x+2]*a;t+=a}sum[s]+=r;sum[s+1]+=g;sum[s+2]+=u;sum[s+3]+=t;sum[s+4]+=x-x0>>2}
    if((y+1)%fy===0||y===lines-1){let q=Math.floor(y/fy)*W*4;for(let s=0;s<sum.length;s+=5,q+=4){const a=sum[s+3];if(a){rgba[q]=sum[s]/a;rgba[q+1]=sum[s+1]/a;rgba[q+2]=sum[s+2]/a;rgba[q+3]=a/sum[s+4]}}sum.fill(0)}}}
  return {w:W,h:H,rgba,full:!part}}
 // Prepara un JPEG per il browser: toglie i byte prima dell'inizio e l'orientamento EXIF, aggiunge la fine se manca e, con transform 0,
