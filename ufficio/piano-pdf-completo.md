@@ -9,7 +9,7 @@ Continua la [tappa 1](piano-pdf-tappa1.md) e viene prima della tappa 2. Lo ha ch
 - Nessun difetto conosciuto si rimanda: si corregge, oppure si spiega perché la specifica non lo chiede.
 - Codice nostro, dagli standard (ISO 32000, T.81, T.800, T.88, T.6, ICC.1). Nessun codice copiato o tradotto da altri.
 - Ogni parte ha anche prove con file ostili e con più pagine, viste fallire prima.
-- Tetti: motore 230 kB, Ufficio intero 1,75 MB.
+- Tetti: motore 270 kB (erano 230; alzato per difese e velocità), Ufficio intero 1,75 MB.
 
 ## Lavori
 
