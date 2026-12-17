@@ -7,7 +7,7 @@ async function showShortcuts(){await modal('Scorciatoie da tastiera',shortcutsHt
 // Ricerca comandi (Alt+Q): combobox con elenco filtrato, navigabile con le frecce.
 let palItems=[],palIdx=0,palPrev=null,palSayTimer=0;
 const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
-function openPalette(){palPrev=document.activeElement;closeDrawer(false);$('palettebg').hidden=false;$('palInput').value='';renderPalette();$('palInput').focus()}
+function openPalette(){palPrev=document.activeElement;closeDrawer(false);$('palettebg').hidden=false;$('palInput').value='';$('palInput').placeholder='Cerca un comando, es. '+(isPdf()?'pagina, zoom, segnalibri':isPage()?'cornice, allinea, esporta':'grassetto, tabella, somma');renderPalette();$('palInput').focus()}
 function closePalette(restore=true){$('palettebg').hidden=true;if(restore)refocus(palPrev)}
 function palMark(label,q){const i=q?norm(label).indexOf(q):-1;return i<0?esc(label):esc(label.slice(0,i))+'<span class="pal-hit">'+esc(label.slice(i,i+q.length))+'</span>'+esc(label.slice(i+q.length))}
 function renderPalette(){const q=norm($('palInput').value.trim()),all=Object.values(C).filter(c=>available(c)&&!c.native&&c.id!=='palette');let groups;

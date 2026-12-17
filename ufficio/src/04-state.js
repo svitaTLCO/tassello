@@ -32,7 +32,7 @@ function setMode(mode,{focus=true}={}){const leaving=state.mode;if(mode===leavin
  state.mode=mode;$('app').className=mode;document.documentElement.dataset.mode=mode;
  for(const [m,a] of Object.entries(APPS)){$(a.pane).classList.toggle('hidden',m!==mode);$(a.button).setAttribute('aria-pressed',m===mode)}
  $('docTitle').value=currentTitle();$('exportLabel').textContent=APPS[mode].export;updateTitle();
- renderBar();applyTiles();
+ renderBar();applyTiles();pdfTitleBar();
  if(mode==='word'){updateWordStats();scheduleWordTidy(0)}else if(mode==='excel'){renderSheetTabs();renderedFirst=-1;renderGrid(true);setSelection(state.sel.r,state.sel.c);renderCharts()}else if(mode==='impagina')pageShow();else pdfShow();
  printStyle();if(focus){if(mode==='impagina')pageFocus();else if(mode==='pdf')pdfFocus();else $(mode==='word'?'wordEditor':'gridScroll').focus();announce(mode==='word'?'Testo: documento':mode==='excel'?'Calcolo: foglio '+sheet().name:mode==='impagina'?'Impagina: '+pageSummary():'PDF: '+pdfSummary())}schedulePersist()}
 // Porta il focus sull'area di lavoro dell'app attiva: il documento, il foglio, la pagina o il PDF.

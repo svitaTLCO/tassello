@@ -23,7 +23,7 @@
 <symbol id="i-outdent" viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10M7 9l-3 3 3 3"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
 <symbol id="i-replace" viewBox="0 0 24 24"><path d="M4 8h12l-3-3M20 16H8l3 3"/></symbol>
-<symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol><symbol id="i-first" viewBox="0 0 24 24"><path d="M5 5h14M6 16l6-6 6 6"/></symbol><symbol id="i-last" viewBox="0 0 24 24"><path d="M5 19h14M6 8l6 6 6-6"/></symbol>
 <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
 <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
 <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></symbol>
@@ -206,7 +206,7 @@
 <div class="viewbar" id="pdfBar" role="group" aria-label="Vista del PDF">
 <button type="button" class="btn sm icon" data-action="pdPrev" aria-label="Pagina precedente" data-tip="Pagina precedente (PgSu sulle pagine)"><svg class="ico" aria-hidden="true"><use href="#i-up"/></svg></button><label class="pdf-no">Pagina <input id="pdfPageNo" type="text" inputmode="numeric" autocomplete="off" value="1" aria-describedby="pdfPageOf" data-tip="Vai alla pagina (Ctrl+G)"></label><span id="pdfPageOf"></span><button type="button" class="btn sm icon" data-action="pdNext" aria-label="Pagina successiva" data-tip="Pagina successiva (PgGiù sulle pagine)"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></button>
 <span class="grow"></span>
-<button type="button" class="btn sm icon" data-action="pdTurnRight" aria-label="Ruota la vista a destra" data-tip="Ruota la vista a destra"><svg class="ico" aria-hidden="true"><use href="#i-rotR"/></svg></button><button type="button" class="btn sm icon" data-action="zoomDown" aria-label="Riduci lo zoom" data-tip="Riduci lo zoom (− sulle pagine)"><svg class="ico" aria-hidden="true"><use href="#i-zoomOut"/></svg></button><span id="pdfZoomInfo" aria-hidden="true"></span><button type="button" class="btn sm icon" data-action="zoomUp" aria-label="Aumenta lo zoom" data-tip="Aumenta lo zoom (+ sulle pagine)"><svg class="ico" aria-hidden="true"><use href="#i-zoomIn"/></svg></button><button type="button" class="btn sm" data-action="pdFitWidth" data-tip="Larghezza della pagina">Larghezza</button><button type="button" class="btn sm" data-action="pdFitPage" data-tip="Pagina intera (0 sulle pagine)">Pagina intera</button>
+<button type="button" class="btn sm icon" data-action="pdTurnRight" aria-label="Ruota la vista a destra" data-tip="Ruota la vista a destra"><svg class="ico" aria-hidden="true"><use href="#i-rotR"/></svg></button><span class="pdf-zoom"><button type="button" class="btn sm icon" data-action="zoomDown" aria-label="Riduci lo zoom" data-tip="Riduci lo zoom (− sulle pagine)"><svg class="ico" aria-hidden="true"><use href="#i-zoomOut"/></svg></button><span id="pdfZoomInfo" aria-hidden="true"></span><button type="button" class="btn sm icon" data-action="zoomUp" aria-label="Aumenta lo zoom" data-tip="Aumenta lo zoom (+ sulle pagine)"><svg class="ico" aria-hidden="true"><use href="#i-zoomIn"/></svg></button></span><button type="button" class="btn sm" data-action="pdFitWidth" data-tip="Larghezza della pagina">Larghezza</button><button type="button" class="btn sm" data-action="pdFitPage" data-tip="Pagina intera (0 sulle pagine)">Pagina intera</button>
 </div></section></div>
 </div>
 <div id="pagePane" class="editor-pane hidden">
