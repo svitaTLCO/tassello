@@ -18,7 +18,7 @@ const NOTE = /^(file-riparato|font-sostituito|annotazioni|profilo-illeggibile)$/
 const DICE = {
   'xref-flusso-rovinato.pdf': 'file-riparato',
   'xref-flusso-w-assurdo.pdf': 'file-riparato',
-  'oggetti-mancanti.pdf': 'risorsa-mancante,testo-senza-font',
+  'oggetti-mancanti.pdf': 'risorsa-mancante',
   'troncato-senza-trailer.pdf': 'file-riparato',
   'pagine-circolari.pdf': 'pagine-circolari',
   'pagina-mancante.pdf': 'file-riparato,pagina-mancante',

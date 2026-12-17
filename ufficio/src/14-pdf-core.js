@@ -73,12 +73,14 @@ function pdfText(s){const b=s?.bytes;if(!b)return '';
 const pdfError=(code,message)=>Object.assign(Error(message),{code});
 function pdfFind(b,word,from=0,to=b.length){const c=word.charCodeAt(0),n=word.length;for(let i=b.indexOf(c,from);i>=0&&i+n<=to;i=b.indexOf(c,i+1)){let k=1;while(k<n&&b[i+k]===word.charCodeAt(k))k++;if(k===n)return i}return -1}
 function pdfFindLast(b,word){const c=word.charCodeAt(0),n=word.length;for(let i=b.lastIndexOf(c,b.length-n);i>=0;i=i?b.lastIndexOf(c,i-1):-1){let k=1;while(k<n&&b[i+k]===word.charCodeAt(k))k++;if(k===n)return i}return -1}
+// Un avviso. quiet: riguarda il file e di solito non cambia ciò che si vede, quindi non va messo davanti a chi legge.
+const pdfNote=(code,detail,page)=>({code,detail,page,quiet:/^(file-riparato|flusso-troncato|font-sostituito|sovrastampa|filtro-sconosciuto|mappa-del-testo-illeggibile)$/.test(code)});
 class PdfDoc{
  constructor(bytes,limits){this.bytes=bytes;this.limits={...PDF_LIMITS,...limits};this.warnings=[];this.said=new Set();this.page=null;this.xref=new Map();this.cache=new Map();this.ready=new Map();this.packs=new Map();this.trailer=new PdfDict();this.crypt=null;this.encrypted=false;this.canEdit=true;this.repaired=false;this.pages=[];this.used=0;this.read=0;this.near={__proto__:null};this.ears=new Set();this.tally=new Map();this.busy=new Set();
   // Le posizioni contano dall'intestazione, che può non essere all'inizio del file.
   const h=pdfFind(bytes,'%PDF-',0,Math.min(bytes.length,4096));this.headed=h>=0;this.data=h>0?bytes.subarray(h):bytes}
  // Ogni pagina ha al massimo 200 avvisi; l'ultimo dice che ce ne sono altri.
- warn(code,detail=''){if(typeof detail==='string')detail=detail.slice(0,200);for(const e of this.ears)if(e.length<200)e.push([code,detail]);const key=code+'|'+detail+'|'+this.page,n=this.tally.get(this.page)||0;if(this.said.has(key)||n>200)return;this.said.add(key);this.tally.set(this.page,n+1);this.warnings.push(n<200?{code,detail,page:this.page}:{code:'troppi-avvisi',detail:'',page:this.page})}
+ warn(code,detail=''){detail=String(detail??'').replace(/[\x00-\x1f\x7f-\x9f]/g,'').slice(0,80);const what=code+'|'+detail;for(const e of this.ears){const k=e.seen??=new Set();if(e.length<200&&!k.has(what)){k.add(what);e.push([code,detail])}}const key=what+'|'+this.page,n=this.tally.get(this.page)||0;if(this.said.has(key)||n>200)return;this.said.add(key);this.tally.set(this.page,n+1);this.warnings.push(n<200?pdfNote(code,detail,this.page):pdfNote('troppi-avvisi','',this.page))}
  // Ascolta gli avvisi dati mentre gira fn: chi tiene in memoria il risultato li ripete a ogni pagina che lo usa.
  hear(fn){const said=[];this.ears.add(said);const end=()=>this.ears.delete(said);let r;try{r=fn()}catch(e){end();throw e}if(r instanceof Promise)r=r.finally(end);else end();return {r,said}}
  again(said){for(const [c,d] of said)this.warn(c,d)}
@@ -180,7 +182,8 @@ class PdfDoc{
    const v={},seen=new Set();for(let p=d;p instanceof PdfDict&&!seen.has(p);p=await this.key(p,'Parent')){seen.add(p);for(const k of ['Resources','MediaBox','CropBox','Rotate'])if(!(k in v)&&p.has(k))v[k]=p.get(k)}out.push(await this.pageOf(new PdfRef(n,0),d,v))}return out}
 }
 // Apre un PDF. Errori con code: compressione-sconosciuta, non-pdf, password, cifratura-non-disponibile, senza-pagine.
-async function pdfOpen(bytes,{password='',limits={}}={}){const doc=new PdfDoc(bytes,limits);doc.password=password;
+// I byte non si copiano: finché il documento è aperto non vanno modificati.
+async function pdfOpen(bytes,{password='',limits={}}={}){if(bytes?.BYTES_PER_ELEMENT!==1)bytes=ArrayBuffer.isView(bytes)?new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength):new Uint8Array(bytes);const doc=new PdfDoc(bytes,limits);doc.password=password;
  // Se l'indice o le pagine stanno in un flusso che non si sa aprire, lo si dice: il file è buono.
  const odd=()=>{const w=doc.warnings.find(w=>w.code==='filtro-sconosciuto');if(w)throw pdfError('compressione-sconosciuta',`Il PDF usa una compressione non prevista: ${w.detail||'senza nome'}`)};
  try{await doc.readXref()}catch(e){await doc.repair()}

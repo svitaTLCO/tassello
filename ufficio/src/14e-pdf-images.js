@@ -103,7 +103,7 @@ function pdfIdwt(a,w,h,u,v,rev){const X=u&1,Y=v&1;
 function pdfRow53(a,s,n,o,up){const e=s+n;let i=s+o;if(!o){a[i]+=up<0?-(a[s+1]*2+2>>2):a[s+1];i+=2}if(up<0)for(;i<e-1;i+=2)a[i]-=a[i-1]+a[i+1]+2>>2;else for(;i<e-1;i+=2)a[i]+=a[i-1]+a[i+1]>>1;if(i===e-1)a[i]+=up<0?-(a[i-1]*2+2>>2):a[i-1]}
 function pdfRow97(a,s,n,o,k){const e=s+n;let i=s+o;if(!o){a[i]+=2*k*a[s+1];i+=2}for(;i<e-1;i+=2)a[i]+=k*(a[i-1]+a[i+1]);if(i===e-1)a[i]+=2*k*a[i-1]}
 // Legge i riquadri del formato JP2, se ci sono, e poi il flusso di codice.
-// Restituisce {w,h,n,prec,data,color,icc,alpha,pre}: un byte per campione; prec sono i bit veri (al massimo 8). fit(w,h) dice quanti livelli di dettaglio saltare.
+// Restituisce {w,h,n,prec,data,color,icc,alpha}: un byte per campione; prec sono i bit veri (al massimo 8). fit(w,h) dice quanti livelli di dettaglio saltare.
 async function pdfJpx(b,{warn=()=>{},pause=null,limit=PDF_LIMITS.image,fit=()=>0,raw=false}={}){const u16=p=>b[p]<<8|b[p+1],u32=p=>u16(p)*65536+u16(p+2);let at=0,pal=null,map=null,cdef=null,color=0,icc=null;
  const box=(p,end,deep)=>{while(p+8<=end){let n=u32(p),s=p+8;const t=pdfLatin(b,p+4,p+8);if(n===1){n=u32(p+8)*4294967296+u32(p+12);s=p+16}if(!n||p+n>end)n=end-p;const e=p+n;
    if(t==='jp2h'&&!deep)box(s,e,1);else if(t==='jp2c'){at=s;return}
@@ -115,7 +115,7 @@ async function pdfJpx(b,{warn=()=>{},pause=null,limit=PDF_LIMITS.image,fit=()=>0
  if(b[0]===255&&b[1]===0x4F)at=0;else{box(0,b.length,0);if(!(b[at]===255&&b[at+1]===0x4F))at=pdfFind(b,'\xff\x4f\xff\x51',0);if(at<0)return null}
  const img=await pdfJpxCode(b,at+2,{warn,pause,limit,fit});if(!img)return null;let {w,h,comps}=img;
  if(pal&&map&&!raw){const m=pal.d.length;if(pal.t.some((v,i)=>v>>pal.d[i%m]))pal.d.fill(8);comps=map.map(([c,kind,k])=>{const s=comps[c];if(!s)return null;if(!kind||k>=m)return s;const last=pal.t.length/m-1|0,o=new Int32Array(s.a.length);for(let i=0;i<o.length;i++)o[i]=pal.t[pdfClamp(s.a[i],0,last)*m+k];return {...s,a:o,prec:pal.d[k]}}).filter(Boolean)}
- let alpha=null,pre=false;if(cdef){const order=[],al=[];for(const [c,type,as] of cdef)if(comps[c]){if(type===0)order[as&&as<99?as-1:c]=comps[c];else if(type===1||type===2){al.push([comps[c],type])}}const l=order.filter(Boolean);if(al.length){alpha=al[0][0];pre=al[0][1]===2}if(l.length)comps=l}
+ let alpha=null;if(cdef){const order=[],al=[];for(const [c,type,as] of cdef)if(comps[c]){if(type===0)order[as&&as<99?as-1:c]=comps[c];else if(type===1||type===2){al.push([comps[c],type])}}const l=order.filter(Boolean);if(al.length){alpha=al[0][0]}if(l.length)comps=l}
  if(!comps.length)return null;const n=comps.length,prec=Math.min(8,Math.max(...comps.map(c=>c.prec))),data=new Uint8ClampedArray(w*h*n);
  const put=(c,o,k,n,prec)=>{const {a,cw,ch,dx,dy}=c,div=c.prec>prec?(2**c.prec-1)/(2**prec-1):c.prec<prec?(2**c.prec-1)/(2**prec-1):1;if(cw===w&&ch===h){if(div===1)for(let i=0,j=k;i<a.length;i++,j+=n)o[j]=a[i];else for(let i=0,j=k;i<a.length;i++,j+=n)o[j]=a[i]/div}else for(let y=0,j=k;y<h;y++){const r=Math.min(ch-1,y/dy|0)*cw;for(let x=0;x<w;x++,j+=n)o[j]=a[r+Math.min(cw-1,x/dx|0)]/div}};
  for(let k=0;k<n;k++){if(pause)await pause();put(comps[k],data,k,n,prec)}
@@ -124,7 +124,7 @@ async function pdfJpx(b,{warn=()=>{},pause=null,limit=PDF_LIMITS.image,fit=()=>0
  if(color===100&&n===1||color===11&&n===3)for(let i=0;i<data.length;i++)data[i]=(1<<prec)-1-data[i];
  if((color===1||color===4)&&n===3){const [r,g,h,b]=color===1?[1.5748,.1873,.4681,1.8556]:[1.402,.344136,.714136,1.772];for(let i=0;i<data.length;i+=3){const Y=(data[i]-16)*255/219,u=(data[i+1]-128)*255/224,v=(data[i+2]-128)*255/224;data[i]=Y+r*v;data[i+1]=Y-g*u-h*v;data[i+2]=Y+b*u}}
  if(color===13&&n===4){for(let i=0;i<data.length;i+=4){const Y=data[i],u=data[i+1]-128,v=data[i+2]-128;data[i]=255-(Y+1.402*v);data[i+1]=255-(Y-.344136*u-.714136*v);data[i+2]=255-(Y+1.772*u)}color=12}
- let A=null;if(alpha){A=new Uint8ClampedArray(w*h);put(alpha,A,0,1,8)}return {w,h,W:img.W,H:img.H,n,prec,data,color,icc,alpha:A,pre,deep:Math.max(...comps.map(c=>c.prec))}}
+ let A=null;if(alpha){A=new Uint8ClampedArray(w*h);put(alpha,A,0,1,8)}return {w,h,W:img.W,H:img.H,n,prec,data,color,icc,alpha:A,deep:Math.max(...comps.map(c=>c.prec))}}
 async function pdfJpxCode(b,p,{warn,pause,limit,fit}){const u16=p=>b[p]<<8|b[p+1],u32=p=>u16(p)*65536+u16(p+2),L=b.length,C=[],tiles=new Map(),main={cod:null,coc:[],qcd:null,qcc:[],rgn:[],poc:null},ppm=[];let X=0,Y=0,X0=0,Y0=0,TW=0,TH=0,TX=0,TY=0,bad=false;
  const style=(p,e,own)=>{const o={levels:b[p],cw:(b[p+1]&15)+2,ch:(b[p+2]&15)+2,style:b[p+3],rev:b[p+4]===1,pp:null};if(own){o.pp=[];for(let i=p+5;i<e;i++)o.pp.push([b[i]&15,b[i]>>4])}return !(o.style&64)&&o.levels<=32&&o.cw<=10&&o.ch<=10&&o.cw+o.ch<=12?o:null};
  const quant=(p,e)=>{const s=b[p++],o={kind:s&31,guard:s>>5,s:[]};if(o.kind>2)return null;while(p<e){if(o.kind===0)o.s.push([b[p++]>>3,0]);else{const v=u16(p);o.s.push([v>>11,v&2047]);p+=2}}return o.s.length?o:null};

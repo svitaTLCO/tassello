@@ -18,7 +18,7 @@ test('spessore, estremi e tratteggio da gs', async () => { const s = (await draw
 test('font da gs', async () => eq((await draw('/A gs BT (A) Tj ET', GS('/A<</Font[10 0 R 30]>>'), { 10: '<</Type/Font/Subtype/Type1/BaseFont/Courier>>' })).texts[0].width, 18));
 test('i 16 metodi di fusione', async () => { const N = ['Normal', 'Multiply', 'Screen', 'Overlay', 'Darken', 'Lighten', 'ColorDodge', 'ColorBurn', 'HardLight', 'SoftLight', 'Difference', 'Exclusion', 'Hue', 'Saturation', 'Color', 'Luminosity'], c = await draw(N.map(n => `/${n} gs 0 0 1 1 re f`).join(' '), GS(N.map(n => `/${n}<</BM/${n}>>`).join(''))); eq(c.sheets[0].fills.map(f => f.op), ['source-over', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity']); });
 test('fusione in elenco e sconosciuta', async () => { const c = await draw('/A gs 0 0 1 1 re f /B gs 0 0 1 1 re f', GS('/A<</BM[/Boh/Screen]>>/B<</BM/Boh>>')); eq(c.sheets[0].fills.map(f => f.op), ['screen', 'source-over']); eq(c.warnings, ['fusione-sconosciuta']); });
-test('sovrastampa: avviso', async () => eq((await draw('/A gs 0 0 1 1 re f', GS('/A<</OP true/op true/OPM 1>>'))).warnings, ['sovrastampa']));
+test('sovrastampa: avviso', async () => eq((await draw('/A gs 1 0 0 0 k 0 0 1 1 re f', GS('/A<</OP true/op true/OPM 1>>'))).warnings, ['sovrastampa']));
 test('stato mancante', async () => eq((await draw('/A gs 0 0 1 1 re f')).warnings, ['risorsa-mancante']));
 
 // ---------- Gruppi ----------
