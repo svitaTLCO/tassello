@@ -5,7 +5,7 @@ const M = load(['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d
 const F = '/Font<</F 9 0 R>>', fx = { 9: '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>' }, box = '/MediaBox[0 0 200 200]';
 const open = (c, r = F, x = fx, p = box) => pdfOpen(makePdf(onePage(c, r, x, p)));
 const draw = (d, o = {}, i = 0) => { const v = pdfViewport(d.pages[i], o.scale || 1), [w, h] = o.area ? o.area.slice(2) : [Math.ceil(v.w), Math.ceil(v.h)], c = makeCanvas(Math.min(w, 9000) || 1, Math.min(h, 9000) || 1); return pdfRender(d, d.pages[i], c.ctx, { makePath, makeCanvas, ...o }).then(r => Object.assign(r, { c, p: (x, y) => rgb(c.ctx.pixel(x, y)) })); };
-const near = (a, b, t) => ok(Math.abs(a - b) <= t, `atteso circa ${b}, ottenuto ${a}`), bare = l => l.map(({ steps, mcid, form, lang, ...t }) => t), soon = (p, ms = 4000) => Promise.race([p.then(() => 'ok', e => e.code || String(e)), new Promise(r => setTimeout(() => r('appeso'), ms))]);
+const near = (a, b, t) => ok(Math.abs(a - b) <= t, `atteso circa ${b}, ottenuto ${a}`), bare = l => l.map(({ steps, mcid, form, lang, bold, ...t }) => t), soon = (p, ms = 4000) => Promise.race([p.then(() => 'ok', e => e.code || String(e)), new Promise(r => setTimeout(() => r('appeso'), ms))]);
 
 test('testo senza tela: lo stesso del disegno, senza creare tele', async () => {
   const c = '/GS gs q 10 0 0 10 0 0 cm /I Do Q BT /F 12 Tf 10 150 Td (Uno) Tj 0 -20 Td [(due)-400(tre)] TJ ET /X Do 0 0 5 5 re W n BT /F 9 Tf 100 100 Td (fuori) Tj ET';

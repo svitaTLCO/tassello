@@ -659,5 +659,7 @@ html[data-contrast=high][data-theme=dark][data-mode=pdf]{--accent-text:#e0c8ff;-
 .pdf-scroll>div{min-width:100%;width:max-content;padding:.1px 0}
 .pdf-page{position:relative;margin:16px auto;width:calc(var(--w)*var(--pz,1)*1px);height:calc(var(--h)*var(--pz,1)*1px);min-width:2px;min-height:2px;background:#fff;box-shadow:0 2px 10px rgba(20,24,34,.22);contain:layout size style;overflow:hidden}.turned>.pdf-page{width:calc(var(--h)*var(--pz,1)*1px);height:calc(var(--w)*var(--pz,1)*1px)}
 .pdf-page canvas{position:absolute;left:0;top:0;max-width:none}.pdf-sorry{margin:0;padding:24px;color:#3a3f4b;font-size:14px}
+.pdf-text,.pdf-text *{position:absolute;left:0;top:0;margin:0;padding:0;border:0;width:0;height:0;font:10px/10px sans-serif;letter-spacing:0;white-space:pre;text-decoration:none;text-transform:none;text-indent:0;color:transparent;list-style:none;display:block}
+.pdf-text{transform-origin:0 0;cursor:text}.pdf-text :is(abbr,span){position:static;display:inline}.pdf-text .b{display:inline-block;vertical-align:top;transform-origin:0 0;direction:ltr}.pdf-text ::selection{background:rgba(60,120,230,.35);color:transparent}.pdf-text .say{width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .pdf-no input{width:5.5ch;height:26px;text-align:right}#pdfZoomInfo{min-width:4.5ch;text-align:center}
 </style></head>

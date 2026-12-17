@@ -168,7 +168,7 @@ function pdfJpegFix(b,transform){let p=0;while(p+3<b.length&&!(b[p]===255&&b[p+1
 // c è il canvas su cui si disegna adesso e (ox,oy) la sua posizione nella pagina: cambiano dentro gruppi e maschere.
 const PDF_STOP={stop:true};
 // Da che scostamento in poi due lettere sono parole diverse. Con le lettere spaziate una per una conta solo un vuoto più largo degli altri.
-function pdfGap(parts,f){const n=f.wide?2:1,g=parts.filter(p=>typeof p==='number'&&p<-200).map(p=>-p).sort((a,b)=>a-b);return g.length>2&&parts.every(p=>!(p instanceof PdfStr)||p.bytes.length<=n)?g[g.length>>1]*1.6:200}
+function pdfGap(parts,f){const n=f.wide?2:1,k=f.wide?200:180,g=parts.filter(p=>typeof p==='number'&&p<-k).map(p=>-p).sort((a,b)=>a-b);return g.length>2&&parts.every(p=>!(p instanceof PdfStr)||p.bytes.length<=n)?g[g.length>>1]*1.6:k}
 // Arabo ed ebraico si disegnano da sinistra a destra, quindi i pezzi arrivano al contrario: si rimettono nell'ordine di lettura, con le forme normali delle lettere.
 const PDF_RTL=/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/,pdfPlainText=t=>/[\uFB00-\uFDFF\uFE70-\uFEFC]/.test(t)?t.replace(/[\uFB00-\uFDFF\uFE70-\uFEFC]+/g,x=>x.normalize('NFKC')):t;
 function pdfLogical(l,w=null){const t=l.join('');if(!PDF_RTL.test(t))return pdfPlainText(t);const kind=l.map(x=>PDF_RTL.test(x)?2:/[\p{L}\p{N}]/u.test(x)?1:0);if(l.length>1){const rtl=kind.filter(k=>k===2).length>=kind.filter((k,i)=>k===1&&!/\d/.test(l[i])).length,flip=(a,b)=>{for(b--;a<b;a++,b--){[l[a],l[b]]=[l[b],l[a]];[kind[a],kind[b]]=[kind[b],kind[a]];if(w)[w[a],w[b]]=[w[b],w[a]]}},runs=k=>{for(let i=0;i<l.length;i++)if(kind[i]===k){let e=i;for(let j=i;j<l.length&&(kind[j]===k||!kind[j]);j++)if(kind[j]===k)e=j;flip(i,e+1);i=e}};if(rtl){flip(0,l.length);runs(1)}else runs(2)}return pdfPlainText(l.join(''))}
@@ -363,7 +363,7 @@ class PdfPainter{
   if(parts.some(p=>p instanceof PdfStr&&p.bytes.length>65536))parts=parts.flatMap(p=>p instanceof PdfStr?Array.from({length:Math.ceil(p.bytes.length/65536)},(_,i)=>new PdfStr(p.bytes.subarray(i*65536,(i+1)*65536))):p);
   // Lettere incorporate, riempite di un colore solo e senza maschere: matrice e colore si preparano una volta per scritta, poi cambia solo la posizione.
   const quiet=this.quiet,at=quiet?[]:null,face=f.face,fast=face&&!quiet&&!f.type3&&!up&&!this.off&&s.tr===0&&!s.fill.pattern&&!this.union&&!this.knock&&!this.piece&&!s.smask&&!this.soft,m0=A*t0,m1=A*t1,m2=S*t2,m3=S*t3,n=s.m,M=[m0*n[0]+m1*n[2],m0*n[1]+m1*n[3],m2*n[0]+m3*n[2],m2*n[1]+m3*n[3],0,0],F=face&&face.matrix,Z=fast&&pdfMul(F,M);let c=null;
-  for(const p of parts){if(typeof p==='number'){if(p<-200&&last&&last!==' '&&p<-(gap||=pdfGap(parts,f))){out.push(last=' ');at?.push([len,len])}if(p>400)back++;if(up)go(0,-p*k);else go(-p*k*s.tz,0);if(last===' '&&at?.length)at.at(-1)[1]=len;continue}if(!(p instanceof PdfStr))continue;
+  for(const p of parts){if(typeof p==='number'){if(p<-180&&last&&last!==' '&&p<-(gap||=pdfGap(parts,f))){out.push(last=' ');at?.push([len,len])}if(p>400)back++;if(up)go(0,-p*k);else go(-p*k*s.tz,0);if(last===' '&&at?.length)at.at(-1)[1]=len;continue}if(!(p instanceof PdfStr))continue;
    for(const g of f.decode(p)){if(!from){from=pdfMul([s.size*(s.tz||.001),0,0,s.size,0,s.ts],this.tm);start=len}const extra=s.tc+(g.space?s.tw:0),tx=g.text||(g.space?' ':'');if(tx){out.push(last=tx);at?.push([len,len])}if(++this.signs>5e6){this.warn('pagina-troppo-complessa');throw PDF_STOP}if(++this.toil>255){this.toil=0;const w=this.pause();if(w)yield w}if(!tx&&(g.gid||!f.face)&&!(quiet?this.bare(f,g):f.face&&f.paths?.has(g.gid)&&!f.paths.get(g.gid).p)){this.lost++;this.lostName??=f.name}
     if(fast){const e=this.outline(f,g);if(e.p&&!s.fill.none){this.toil+=e.work;if(!c){if(s.op&&s.fill.mix)this.warn('sovrastampa');this.brush(M,s.ca);c=this.c;c.fillStyle=s.fill.css}const x=s.ts*t2+T[4],y=s.ts*t3+T[5];c.setTransform(Z[0],Z[1],Z[2],Z[3],F[4]*M[0]+F[5]*M[2]+(x*n[0]+y*n[2]+n[4])-this.ox,F[4]*M[1]+F[5]*M[3]+(x*n[1]+y*n[3]+n[5])-this.oy);c.fill(e.p,'nonzero')}}
     else if(!this.off&&!quiet){if(s.tk===false)this.unit++;const m=pdfMul([s.size*s.tz,0,0,s.size,0,s.ts],this.tm),r=this.glyph(f,g,pdfMul(up?pdfMul([1,0,0,1,-g.vx/1000,-g.vy/1000],m):m,s.m));if(r)yield r}
@@ -553,22 +553,25 @@ function pdfSplitOps(w){if(w.length>12)return null;for(let n=Math.min(3,w.length
 
 // Legge i testi di una pagina senza disegnarla: segue gli stessi comandi, ma salta forme, colori, immagini e fogli.
 // Ogni testo ha in più steps (per ogni lettera dove comincia e dove finisce lungo la riga, in punti), mcid (il numero del
-// contenuto con tag), form (il modulo a cui quel numero appartiene) e lang.
+// contenuto con tag), form (il modulo a cui quel numero appartiene), lang e bold. In più restituisce photo, la parte di pagina coperta da immagini,
+// e lost, la parte di lettere senza testo.
 const PDF_STILL={moveTo(){},lineTo(){},bezierCurveTo(){},rect(){},closePath(){},addPath(){}};
 // Una tela che non c'è. Solo i campi con un font di sistema chiedono una misura: allora serve quella vera.
 const pdfBlind=()=>({save(){},restore(){},setTransform(){},font:'',measureText(t){if(!globalThis.document)return {width:50*t.length};const c=this.real??=pdfCanvas(1,1).getContext('2d');c.font=this.font;return c.measureText(t)}});
 class PdfReader extends PdfPainter{
- quiet=true;tagged=null;bared=0;
+ quiet=true;tagged=null;bared=0;photo=0;
  show(parts){return this.spell(parts)}
- flush(){}brush(){}device(){}space(){}color(){}image(){}shade(){}tile(){}endText(){}softMask(){return null}inkGroup(){}usual(){return null}
+ flush(){}brush(){}device(){}space(){}color(){}shade(){}tile(){}endText(){}softMask(){return null}inkGroup(){}usual(){return null}
  paint(){this.painted()}
  clipTo(p,rule,m,b){this.s.box=pdfMeet(this.s.box,b)}
+ // Quanta parte della pagina è coperta da immagini: serve a riconoscere una scansione.
+ image(){if(this.off)return;const b=pdfMeet(pdfBounds(this.s.m,[0,0,1,1]),this.s.box),a=(b[2]-b[0])*(b[3]-b[1]);if(b[2]>b[0]&&b[3]>b[1])this.photo+=a}
  group(box,fn){return fn()}layered(box,a,fn){return fn()}blends(){return false}
  // Una lettera senza testo conta come persa, se non è un disegno vuoto.
  bare(f,g){if(!f.face)return false;const all=f.empty??=new Map();let e=all.get(g.gid);if(e===undefined){if(this.bared>2e6)return false;const n=pdfTry(()=>f.face.glyph(g.gid),[]).length;this.bared+=n;this.toil+=n>>4;all.set(g.gid,e=!n)}return e}
  // at è già nell'ordine di lettura, come out: una legatura divide il suo posto fra le sue lettere.
  place(t,out,at,start,len){const k=t.width/(len||1),s=new Float32Array(2*t.text.length);let n=0;for(let i=0;i<out.length;i++){const m=pdfPlainText(out[i]).length,a=at[i][0]-start,w=(at[i][1]-at[i][0])/m;for(let j=0;j<m&&n<s.length;j++){s[n++]=(a+j*w)*k;s[n++]=(a+(j+1)*w)*k}}
-  if(n===s.length)t.steps=s;const g=this.tagged;if(g){if(g.id>=0)t.mcid=g.id;if(g.form>=0)t.form=g.form;if(g.lang)t.lang=g.lang}}
+  if(n===s.length)t.steps=s;if(/bold|black|heavy|demi/i.test(this.s.font.name))t.bold=true;const g=this.tagged;if(g){if(g.id>=0)t.mcid=g.id;if(g.form>=0)t.form=g.form;if(g.lang)t.lang=g.lang}}
  tag(name,o){const was=this.tagged,r=super.tag(name,o),k=this.marks.at(-1);k.was=was;const set=d=>{if(!(d instanceof PdfDict))return;const id=d.get('MCID'),l=d.get('Lang');if(id>=0||l instanceof PdfStr)this.tagged={id:id>=0?id:was?.id,form:id>=0?this.where:was?.form,lang:l instanceof PdfStr?pdfText(l):was?.lang}};
   if(o instanceof PdfName)return (async()=>{await r;set(await this.doc.key(await this.doc.key(this.res,'Properties'),o.name))})();set(o);return r}
  unmark(){const k=this.marks.at(-1);super.unmark();if(k?.was!==undefined)this.tagged=k.was}
@@ -599,4 +602,4 @@ async function pdfGo(doc,page,p,{scale,signal,yieldMs,annots,area,first,turn=0})
  catch(e){if(e!==PDF_STOP)throw e}
  finally{try{if(p.open){p.extra=0;p.floor=0;p.flush();while(p.stack.length)p.restore();ctx.restore()}}finally{doc.ears.delete(said);if(doc.pictures)pdfEvict(doc.pictures,null,pdfBig,8e6);doc.page=null;free()}}
  if(p.lost>p.signs*.01){doc.page=n;doc.ears.add(said);doc.warn('testo-non-leggibile',p.lostName);doc.ears.delete(said);doc.page=null}
- if(said.length>=200)said.push(['troppi-avvisi','']);return {warnings:said.map(([code,detail])=>pdfNote(code,detail,n)),texts:p.texts}}
+ if(said.length>=200)said.push(['troppi-avvisi','']);return {warnings:said.map(([code,detail])=>pdfNote(code,detail,n)),texts:p.texts,...p.quiet&&{photo:Math.min(1,p.photo/((p.edge[0]||1)*(p.edge[1]||1))),lost:p.signs?p.lost/p.signs:0}}}

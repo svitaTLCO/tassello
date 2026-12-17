@@ -1,7 +1,7 @@
 // App PDF: il documento aperto, le pagine a schermo e i comandi. Si tiene aperto un documento alla volta.
 // Pv.seq cresce a ogni apertura: ciò che arriva con un numero vecchio si butta.
-// shown: le pagine che hanno una tela. hold: il punto al centro della vista. job: il disegno in corso. notes: gli avvisi di ogni pagina.
-const Pv={doc:null,bytes:null,name:'',page:0,seq:0,ready:false,opening:null,zoom:1,fit:'auto',turn:0,hold:null,mark:'',shown:new Map(),notes:{},job:null,pumping:false,timer:0,since:0};
+// shown: le pagine che hanno una tela. texts: quelle con il testo già letto. hold: il punto al centro della vista. job: il disegno in corso. notes: gli avvisi di ogni pagina.
+const Pv={doc:null,bytes:null,name:'',page:0,seq:0,ready:false,opening:null,zoom:1,fit:'auto',turn:0,hold:null,mark:'',shown:new Map(),texts:new Map(),reading:false,textStop:null,notes:{},job:null,pumping:false,timer:0,since:0};
 const PDF_OPEN_SAY={password:'è protetto da una password','cifratura-non-disponibile':'usa una cifratura che qui non si può aprire','senza-pagine':'non contiene pagine','non-pdf':'non è un PDF o è troppo rovinato','compressione-sconosciuta':'usa una compressione non prevista',vuoto:'è vuoto'};
 const pdfPagesSay=n=>n===1?'1 pagina':n.toLocaleString('it-IT')+' pagine';
 // Un PDF si riconosce dal nome, dal tipo o dalle prime lettere, che possono stare dopo qualche byte estraneo.
@@ -13,11 +13,11 @@ async function pdfOpenFile(file){const seq=++Pv.seq,name=file.name||'Documento.p
  catch(e){if(seq!==Pv.seq||e.code==='interrotto')return;if(!e.code)console.error(e);const why=PDF_OPEN_SAY[e.code]||e.message;toast(`Impossibile aprire ${name}: ${why}`);status('Errore: '+why)}}
 // Mette il documento al posto di quello di prima, anche se si stava ancora disegnando.
 function pdfSet(doc,bytes,name){pdfLeave();Pv.doc?.close();$('pdfPages').replaceChildren();
- Object.assign(Pv,{doc,bytes,name,page:0,ready:false,zoom:1,fit:'auto',turn:0,hold:null,notes:{}});Pv.shown.clear();pdfBuild();
+ Object.assign(Pv,{doc,bytes,name,page:0,ready:false,zoom:1,fit:'auto',turn:0,hold:null,notes:{}});Pv.shown.clear();Pv.texts.clear();pdfBuild();
  if(isPdf()){$('docTitle').value=name;updateTitle();pdfShow();pdfFocus();announce(pdfSummary())}else setMode('pdf')}
 const pdfSummary=()=>Pv.doc?`${Pv.name}, ${pdfPagesSay(Pv.doc.pages.length)}`:'apri un documento';
 function pdfShow(){$('pdfStart').hidden=!!Pv.doc;$('pdfWork').hidden=!Pv.doc;$('pdfStats').textContent=Pv.doc?pdfPagesSay(Pv.doc.pages.length):'';if(Pv.doc)pdfLayout(Pv.hold)}
-function pdfLeave(){clearTimeout(Pv.timer);Pv.timer=0;Pv.job?.stop.abort()}
+function pdfLeave(){clearTimeout(Pv.timer);Pv.timer=0;Pv.job?.stop.abort();Pv.textStop?.abort()}
 function pdfFocus(){(Pv.doc?$('pdfScroll'):$('pdfOpenBtn')).focus({preventScroll:true})}
 
 // Le pagine stanno una sotto l'altra, ognuna con le sue misure fin dall'apertura: --w e --h in punti, --pz i pixel per punto.
@@ -42,7 +42,7 @@ function pdfFitZoom(){const s=$('pdfScroll'),v=pdfView(Pv.page,4/3),w=(s.clientW
 // Rifà le misure e rimette in vista il punto hold (di norma quello al centro).
 function pdfLayout(hold){const s=$('pdfScroll'),P=$('pdfPages');if(!isPdf()||!Pv.doc||!s.clientHeight)return;const mid=hold&&hold===Pv.hold;if(mid)hold={...hold,x:s.clientWidth/2,y:s.clientHeight/2};
  Pv.max||=pdfMaxZoom(Pv.tall);Pv.zoom=Math.min(Pv.fit?pdfFitZoom():Pv.zoom,Pv.max);const k=pdfPx();P.style.setProperty('--pz',k);P.classList.toggle('turned',Pv.turn%180!==0);
- for(const e of Pv.shown.values())for(const t of [e,e.det])if(t?.c)pdfSize(t,k);
+ for(const e of Pv.shown.values())for(const t of [e,e.det])if(t?.c)pdfSize(t,k);for(const i of Pv.texts.keys())pdfTextPlace(i);
  if(hold){pdfPut(hold);if(mid){Pv.hold=hold;Pv.mark=pdfMark()}}$('pdfZoomInfo').textContent=Math.round(Pv.zoom*100)+'%';pdfSync();pdfSoon(Pv.ready?120:0)}
 const pdfSize=(t,k)=>{const r=k/t.k;Object.assign(t.c.style,{width:t.c.width*r+'px',height:t.c.height*r+'px',left:(t.x||0)*r+'px',top:(t.y||0)*r+'px'})};
 // La pagina corrente è quella che si vede di più; a parità resta quella di prima.
@@ -65,7 +65,7 @@ function pdfPlan(){const s=$('pdfScroll'),dpr=devicePixelRatio||1,k=pdfPx()*dpr,
 const pdfDrop=t=>{if(t?.c){t.c.remove();t.c.width=t.c.height=0;t.c=null}};
 // Ridisegna fra ms millisecondi; mentre si scorre di continuo, comunque ogni quarto di secondo.
 function pdfSoon(ms=60){const now=performance.now();Pv.since||=now;if(now-Pv.since>250)ms=0;clearTimeout(Pv.timer);Pv.timer=setTimeout(()=>{Pv.timer=0;Pv.since=0;if(!isPdf()||!Pv.doc)return;const j=Pv.job;if(j){const l=pdfPlan(),me=l.find(t=>t.i===j.i&&t.k===j.k&&!t.area===!j.area);if(!me||me.area&&me.area.join()!==j.area.join()||l[0].inside&&!me.inside)j.stop.abort()}pdfPump()},ms)}
-async function pdfPump(){if(Pv.pumping)return;Pv.pumping=true;try{for(let t;isPdf()&&Pv.doc&&(t=pdfPlan()[0]);)await pdfPaint(t)}finally{Pv.pumping=false}}
+async function pdfPump(){if(Pv.pumping)return;Pv.pumping=true;try{for(let t;isPdf()&&Pv.doc&&(t=pdfPlan()[0]);)await pdfPaint(t)}finally{Pv.pumping=false}if(isPdf()&&Pv.doc)pdfTextPump()}
 async function pdfPaint(t){const {doc}=Pv,{i,k,w,h,area}=t,c=t.c=pdfCanvas(w,h,k),el=pdfBoxOf(i),old=Pv.shown.get(i);t.stop=new AbortController();Pv.job=t;c.setAttribute('aria-hidden','true');pdfSize(t,pdfPx());
  // La prima volta la pagina si vede mentre si disegna; poi resta l'immagine di prima finché non è pronta la nuova.
  if(area){c.className='det'}else if(!old?.c)el.prepend(c);
@@ -100,6 +100,54 @@ function pdfAsk(){pdfNo.focus();pdfNo.select()}
 pdfNo.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();pdfNo.value=Pv.page+1;pdfFocus();return}if(e.key!=='Enter')return;e.preventDefault();const n=/^\s*\d+\s*$/.test(pdfNo.value)?+pdfNo.value:0,max=Pv.doc.pages.length;if(n<1||n>max){toast(`Scrivi un numero da 1 a ${max}`);pdfNo.select();return}pdfFocus();pdfGoTo(n-1);pdfPageSay()});
 pdfNo.addEventListener('blur',()=>{if(Pv.doc)pdfNo.value=Pv.page+1});
 
+// Testo sopra le pagine: elementi veri, nell'ordine di lettura, trasparenti e posati sulle lettere disegnate. Servono a chi seleziona, a chi cerca e allo screen reader.
+// Lo strato è in punti del PDF: lo zoom e la rotazione cambiano solo la sua matrice. Ogni pezzetto (bit) è uno <span> di poche parole, stirato alla larghezza vera.
+async function pdfTextPump(){if(Pv.reading)return;Pv.reading=true;const {doc}=Pv;try{for(let i;Pv.doc===doc&&isPdf()&&(i=pdfTextNext())!==undefined;){const stop=Pv.textStop=new AbortController();let read;
+   try{read=await pdfRead(doc,i,{signal:stop.signal})}catch(e){if(e.code==='interrotto'||e.code==='chiuso')break;if(!e.code)console.error(e);read={order:'dedotto',lang:'',blocks:[],unreadable:true,warnings:[]}}
+   if(Pv.doc!==doc)break;const t=pdfTextMake(read);Pv.texts.set(i,t);pdfBoxOf(i).append(t.el);pdfTextPlace(i)}}
+ finally{Pv.reading=false;if(Pv.doc&&Pv.doc!==doc)pdfTextPump()}}
+// Le pagine in vista e quelle vicine.
+function pdfTextNext(){const {first,last}=pdfVisible(),n=Pv.doc.pages.length;for(let i=first;i<=last;i++)if(!Pv.texts.has(i))return i;for(const i of [last+1,first-1])if(i>=0&&i<n&&!Pv.texts.has(i))return i}
+// Oltre questo numero di pezzetti una pagina tiene il testo senza posizioni: si legge e si cerca, ma non si sceglie col mouse. Nessuna pagina vera ci arriva.
+const PDF_BITS=20000;
+function pdfTextMake(read){const el=document.createElement('div'),bits=[],make=(tag,role)=>{const e=document.createElement(tag);if(role)e.setAttribute('role',role);return e};el.className='pdf-text';if(read.lang)el.lang=read.lang;let list=null,left=PDF_BITS;
+ const fill=(e,b)=>{for(let i=0;i<b.runs.length;i++){if(left<=0){e.append(b.runs.slice(i).map(r=>r.text).join(''));break}const r=b.runs[i];let to=e;if(r.title||r.lang){to=make(r.title?'abbr':'span');if(r.title)to.title=r.title;if(r.lang)to.lang=r.lang;e.append(to)}
+   const {t,text}=r;if(!t){to.append(text);continue}
+   // Con le posizioni di ogni lettera la riga si divide in pezzetti di poche parole, così le lettere trasparenti restano vicine a quelle vere.
+   const exact=t.steps&&t.text.slice(r.from,r.to)===text.trimEnd(),parts=exact?text.match(/[^]{1,16}\S*\s*|[^]+/g)||[]:text?[text]:[];let at=r.from;for(const s of parts){left--;const span=make('span');span.className='b';span.append(s);to.append(span);bits.push({span,node:span.firstChild,t,from:exact?at:-1,n:s.trimEnd().length||s.length});at+=s.length}}
+  return e};
+ for(let i=0;i<read.blocks.length;i++){const b=read.blocks[i];if(left--<=0){const e=make('p');e.className='say';e.textContent=read.blocks.slice(i).map(b=>b.text||b.alt||'').join('\n');el.append(e);break}if(b.kind!=='li')list=null;let e;if(b.kind==='table'){e=make('table','table');for(const r of b.rows){const tr=make('tr','row');for(const c of r)tr.append(fill(make('td',c.head?'columnheader':'cell'),c));e.append(tr)}}
+  else if(b.kind==='figure'){e=make('div','img');e.setAttribute('aria-label',b.alt);e.className='say'}
+  else if(b.kind==='field'||b.kind==='note'){e=make('p');e.className='say';e.textContent=(b.kind==='field'?b.alt:'Nota'+(b.alt?' di '+b.alt:''))+': '+b.text}
+  else if(b.kind==='li'){if(!list)el.append(list=make('ul','list'));list.append(fill(make('li','listitem'),b));continue}
+  else e=fill(make(b.kind),b);el.append(e)}
+ return {read,el,bits,placed:false}}
+const pdfRuler=()=>{const c=Pv.ruler??=document.createElement('canvas').getContext('2d');c.font='10px sans-serif';return c};
+function pdfTextPlace(i){const t=Pv.texts.get(i);if(!t)return;const m=pdfView(i).matrix;t.el.style.transform=`matrix(${m.join()})`;if(t.placed)return;t.placed=true;const c=pdfRuler();
+ for(const b of t.bits){const {t:{matrix:M,steps:s,width,vertical},from,n}=b;let x0=0,x1=width;if(from>=0){x0=Infinity;x1=-Infinity;for(let j=2*from;j<2*(from+n);j++){if(s[j]<x0)x0=s[j];if(s[j]>x1)x1=s[j]}}
+  // u: la direzione della riga; v: verso il basso delle lettere. Il verticale giapponese scende, e la linea di base sta al centro.
+  const h=Math.hypot(M[2],M[3])||1,u=vertical?[-M[2]/h,-M[3]/h]:[M[0],M[1]].map(x=>x/(Math.hypot(M[0],M[1])||1)),v=vertical?[-u[1]*-1,u[0]*-1]:[-M[2]/h,-M[3]/h],size=h,w=c.measureText(b.node.data.trimEnd()||' ').width||1,k=(x1-x0)/w||.01,o=[M[4]+u[0]*x0,M[5]+u[1]*x0];
+  Object.assign(b,{u,v,size,o,x0,w:x1-x0});const up=vertical?5:8.5,q=size/10;b.span.style.transform=`matrix(${[u[0]*k,u[1]*k,v[0]*q,v[1]*q,o[0]-v[0]*q*up,o[1]-v[1]*q*up].map(x=>+x.toFixed(4)).join()})`}}
+
+// Selezione con il mouse: il punto del testo più vicino si trova con le posizioni vere delle lettere, non con quelle del browser.
+function pdfCaret(X,Y){const s=$('pdfScroll'),r=s.getBoundingClientRect(),i=pdfPageAt(s.scrollTop+Y-r.top),q=pdfInverse(pdfView(i).matrix),b=pdfBoxOf(i).getBoundingClientRect(),x=X-b.left,y=Y-b.top,p=[q[0]*x+q[2]*y+q[4],q[1]*x+q[3]*y+q[5]];let best=null,least=Infinity;
+ for(const t of Pv.texts.get(i)?.bits||[]){if(!t.u)continue;const dx=p[0]-t.o[0],dy=p[1]-t.o[1],a=dx*t.u[0]+dy*t.u[1],c=dx*t.v[0]+dy*t.v[1],far=Math.max(0,-a,a-t.w)+3*Math.max(0,c-.3*t.size,-c-.9*t.size);if(far<least){least=far;best=[t,a+t.x0]}}
+ if(!best)return null;const [t,a]=best;let at=0;if(t.from<0)at=Math.round(pdfClamp((a-t.x0)/(t.w||1),0,1)*t.n);else{const st=t.t.steps;let near=Infinity;for(let j=0;j<t.n;j++){const k=2*(t.from+j),m=(st[k]+st[k+1])/2,d=Math.abs(a-m);if(d<near){near=d;const back=j+1<t.n?st[k+2]<st[k]:j>0&&st[k]<st[k-2];at=j+(a>m!==back?1:0)}}}
+ return {node:t.node,at}}
+const pdfTextBlock=n=>(n.nodeType===3?n.parentElement:n).closest('p,h1,h2,h3,h4,h5,h6,li,td');
+$('pdfPages').addEventListener('pointerdown',e=>{Pv.touch=e.pointerType==='touch'});
+$('pdfPages').addEventListener('mousedown',e=>{if(e.button||Pv.touch||e.target.closest('a,button,input'))return;const c=pdfCaret(e.clientX,e.clientY);if(!c)return;const sel=getSelection(),s=$('pdfScroll');e.preventDefault();s.focus({preventScroll:true});
+ if(e.detail>1){pdfPickMore(c,e.detail>2);return}
+ if(e.shiftKey&&sel.anchorNode&&$('pdfPages').contains(sel.anchorNode))sel.extend(c.node,c.at);else sel.collapse(c.node,c.at);
+ let X=e.clientX,Y=e.clientY,timer=0;const move=()=>{const c=pdfCaret(X,Y);if(c)sel.extend(c.node,c.at)},on=e=>{X=e.clientX;Y=e.clientY;move()},end=()=>{clearInterval(timer);removeEventListener('mousemove',on);removeEventListener('mouseup',end)};
+ // Vicino ai bordi la vista scorre da sola.
+ timer=setInterval(()=>{const r=s.getBoundingClientRect(),d=Y<r.top+20?Y-r.top-20:Y>r.bottom-20?Y-r.bottom+20:0;if(d){s.scrollTop+=d*.6;move()}},40);addEventListener('mousemove',on);addEventListener('mouseup',end)});
+// Due clic scelgono la parola, tre il paragrafo.
+function pdfPickMore(c,all){const sel=getSelection();if(all){const b=pdfTextBlock(c.node);if(b)sel.selectAllChildren(b);return}const t=c.node.data,w=/[\p{L}\p{N}\p{M}_'’]/u;let a=c.at,b=c.at;while(a&&w.test(t[a-1]))a--;while(b<t.length&&w.test(t[b]))b++;if(a===b)b=Math.min(t.length,b+1);sel.setBaseAndExtent(c.node,a,c.node,b)}
+// Il testo selezionato, con un a capo fra i paragrafi e una tabulazione fra le celle.
+function pdfSelected(){const sel=getSelection();if(!sel.rangeCount||sel.isCollapsed)return '';const g=sel.getRangeAt(0),top=$('pdfPages');if(!g.intersectsNode(top))return '';const w=document.createTreeWalker(top,4,{acceptNode:n=>g.intersectsNode(n)?1:2});let out='',was=null;
+ while(w.nextNode()){const n=w.currentNode,b=pdfTextBlock(n);if(!b)continue;const s=n.data.slice(n===g.startContainer?g.startOffset:0,n===g.endContainer?g.endOffset:undefined);if(!s)continue;if(was&&b!==was)out=out.trimEnd()+(b.parentNode===was.parentNode&&b.tagName==='TD'?'\t':'\n');out+=s;was=b}return out.trimEnd()}
+document.addEventListener('copy',e=>{if(!isPdf()||overlayOpen()||/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName))return;const t=pdfSelected();if(!t)return;e.preventDefault();e.clipboardData.setData('text/plain',t)});
 function pdfCopy(){if(Pv.doc){download(new Blob([Pv.bytes],{type:'application/pdf'}),extName(Pv.name,'pdf'),'application/pdf');toast('Copia del PDF scaricata')}else toast('Apri prima un PDF')}
 // I comandi che vogliono un documento lo dicono, se non c'è.
 const pdfNeed=f=>()=>Pv.doc?f():toast('Apri prima un PDF');
