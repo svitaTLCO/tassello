@@ -65,4 +65,10 @@ test('rimpicciolire il bianco e nero: ogni riduzione conta i punti giusti', asyn
   const seen = new Set(); for (const k of [2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 16, 23, 24]) { const o = await M.pdfRaster({ limits: { raster: 1e8 }, warn: c => { throw Error(c); } }, b, { w, h, bpc: 1, cs: M.pdfByCount(1), dec: [], want: [Math.ceil(w / k), Math.ceil(h / k)] }), [fx, fy] = M.pdfShrink(w, h, 1e8, [Math.ceil(w / k), Math.ceil(h / k)]); seen.add(fx);
     for (let Y = 0; Y < o.h; Y++) for (let X = 0; X < o.w; X++) { let n = 0, on = 0; for (let y = Y * fy; y < Math.min(h, Y * fy + fy); y++) for (let x = X * fx; x < Math.min(w, X * fx + fx); x++) { n++; on += b[y * row + (x >> 3)] >> 7 - (x & 7) & 1; } const got = o.rgba[(Y * o.w + X) * 4]; ok(Math.abs(got - 255 * on / n) <= 1, `riduzione ${fx}x${fy}, casella ${X},${Y}: ${got} invece di ${255 * on / n}`); } }
   ok([...seen].some(k => k > 2 && k & 7 && k !== 4), 'riduzioni provate: ' + [...seen]); });
+test('linee sottili con scale diverse in x e y: un punto di spessore in ogni verso', async () => {
+  // Linea verticale a x=100 e orizzontale a y=100, con la x ingrandita 25 volte più della y.
+  for (const lw of [0, 1]) { const r = await draw(await open(`.1 0 0 .004 0 0 cm ${lw} w 1000 10000 m 1000 45000 l S 1200 25000 m 1900 25000 l S`)), dark = (x, y) => r.p(x, y)[0] < 128;
+    eq([dark(100, 100), dark(98.4, 100), dark(101.6, 100)], [true, false, false], 'verticale, ' + lw); eq([dark(150, 100), dark(150, 98.4), dark(150, 101.6)], [true, false, false], 'orizzontale, ' + lw); }
+  const r = await draw(await open('1 0 0 .02 0 0 cm 10 w 100 1000 m 100 9000 l S 120 5000 m 190 5000 l S')), dark = (x, y) => r.p(x, y)[0] < 128;
+  eq([dark(104, 100), dark(106, 100), dark(150, 100), dark(150, 102)], [true, false, true, false], 'larga in un verso solo'); });
 await run('Uso');

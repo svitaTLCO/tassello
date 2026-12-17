@@ -279,10 +279,15 @@ class PdfPainter{
  shaped(which,box,alpha,fn){const s=this.s,f=s[which];box=[box[0]-2,box[1]-2,box[2]+2,box[3]+2];return this.layered(box,alpha,()=>this.group(box,async()=>{s[which]={...f,pattern:null};try{fn()}finally{s[which]=f}await this.group(box,()=>this.paintPattern(f.pattern,box),1,'source-in')},1,'source-over'))}
  // Due maschere insieme: resta ciò che passa da entrambe.
  meet(a,b){if(!a||!b)return a||b||null;const cv=this.makeCanvas(a.cv.width,a.cv.height),c=cv.getContext('2d');c.drawImage(a.cv,0,0);c.globalCompositeOperation='destination-in';c.drawImage(b.cv,b.x-a.x,b.y-a.y);return {cv,x:a.x,y:a.y}}
- hairline(p,box){const s=this.s;if(s.fill.none)return;this.brush(s.m,s.ca,box);this.pen(1/pdfScaleOf(s.m),true);this.c.strokeStyle=s.fill.css;this.c.stroke(p)}
+ hairline(p,box){const s=this.s;if(s.fill.none)return;this.brush(s.m,s.ca,box);this.c.strokeStyle=s.fill.css;this.trace(p,s.m,0,true)}
+ // Una linea non scende sotto un punto di spessore. Se x e y hanno scale diverse la si ripassa con una penna tonda, fuori dalla matrice.
+ trace(p,m,lw,plain){const k=pdfScaleOf(m),q=m[0]*m[0]+m[1]*m[1]+m[2]*m[2]+m[3]*m[3],big=Math.sqrt((q+Math.sqrt(Math.max(0,q*q-4*k**4)))/2),low=k*k/big;
+  if(lw*low>=1||big<1.2*low||!(low>0)){this.pen(Math.max(lw,1/k),plain);this.c.stroke(p);return}
+  if(lw*big>1){this.pen(lw,plain);this.c.stroke(p);if(this.s.CA<1||this.s.bm!=='source-over')return}
+  const d=this.makePath();d.addPath(p,{a:m[0],b:m[1],c:m[2],d:m[3],e:m[4],f:m[5]});this.at([1,0,0,1,0,0]);this.pen(1,plain);if(!plain&&this.s.dash.length){this.c.setLineDash(this.s.dash.map(x=>x*k));this.c.lineDashOffset=this.s.phase*k}this.c.stroke(d)}
  // La penna: mai più sottile di un punto dello schermo. k riporta lo spessore alle misure della matrice in uso.
  pen(w,plain){const c=this.c,s=this.s;c.lineWidth=w;c.lineCap=plain?'butt':['butt','round','square'][s.cap]||'butt';c.lineJoin=plain?'miter':['miter','round','bevel'][s.join]||'miter';c.miterLimit=Math.max(1,s.miter);c.setLineDash(plain?[]:s.dash);c.lineDashOffset=s.phase}
- strokePath(p,m,lw,box){const s=this.s,f=s.stroke;if(f.none)return;if(s.OP&&f.mix)this.warn('sovrastampa');if(f.pattern){const w=Math.abs(lw)*pdfScaleOf(m)*(s.join?1:2);return this.shaped('stroke',[box[0]-w,box[1]-w,box[2]+w,box[3]+w],s.CA,()=>this.strokePath(p,m,lw,box))}const w=s.smask||this.knock||this.piece||this.soft?Math.abs(lw)*pdfScaleOf(m)*(s.join?1:Math.max(1,s.miter))+1:0;this.brush(m,s.CA,[box[0]-w,box[1]-w,box[2]+w,box[3]+w]);this.pen(Math.max(Math.abs(lw),1/pdfScaleOf(m)));this.c.strokeStyle=f.css;this.c.stroke(p)}
+ strokePath(p,m,lw,box){const s=this.s,f=s.stroke;if(f.none)return;if(s.OP&&f.mix)this.warn('sovrastampa');if(f.pattern){const w=Math.abs(lw)*pdfScaleOf(m)*(s.join?1:2);return this.shaped('stroke',[box[0]-w,box[1]-w,box[2]+w,box[3]+w],s.CA,()=>this.strokePath(p,m,lw,box))}const w=s.smask||this.knock||this.piece||this.soft?Math.abs(lw)*pdfScaleOf(m)*(s.join?1:Math.max(1,s.miter))+1:0;this.brush(m,s.CA,[box[0]-w,box[1]-w,box[2]+w,box[3]+w]);this.c.strokeStyle=f.css;this.trace(p,m,Math.abs(lw))}
 
  // Colori: which è fill oppure stroke. Dentro un glifo Type 3 senza colori propri (d1) i comandi di colore non contano.
  async space(which,name){if(this.mono)return;const cs=await pdfColorSpace(this.doc,name,this.res);this.s[which]={cs,...this.ink(cs?cs.rgb(cs.initial):[0,0,0]),pattern:null,none:!!cs?.none}}
