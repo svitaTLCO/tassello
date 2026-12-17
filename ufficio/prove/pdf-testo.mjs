@@ -1,6 +1,7 @@
 // Prove del testo ricavato da un PDF: ordine di lettura, paragrafi, tabelle, tag. node ufficio/prove/pdf-testo.mjs
 import { load, makePdf, onePage, test, eq, ok, run } from './pdf-base.mjs';
 import { makeTtf, box } from './font-finti.mjs';
+import { deflateSync } from 'node:zlib';
 const M = load(['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js', '14e-pdf-images.js', '14f-pdf-color.js', '14g-pdf-text.js']), { pdfOpen, pdfRead, pdfAsText } = M;
 const F = '/Font<</F 9 0 R/B 8 0 R>>', fx = { 9: '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>', 8: '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>' }, A4 = '/MediaBox[0 0 595 842]';
 const esc = s => s.replace(/[\\()]/g, c => '\\' + c), T = (x, y, s, size = 10, f = 'F') => `BT /${f} ${size} Tf ${x} ${y} Td (${esc(Buffer.from(s, 'latin1').toString('latin1'))}) Tj ET\n`;
@@ -107,4 +108,33 @@ test('ostile: albero dei tag circolare, con rimandi ripetuti', async () => eq(pd
 test('ostile: albero profondo 100.000 livelli', async () => { const x = {}; for (let i = 0; i < 1e5; i++) x[100 + i] = `<</S/Div/Pg 3 0 R/K ${101 + i} 0 R>>`; x[100 + 1e5] = '<</S/P/Pg 3 0 R/K 0>>'; const r = await quick(tagged(mark(0, T(50, 700, 'in fondo al pozzo')), '100 0 R', x)); eq(pdfAsText(r), 'in fondo al pozzo'); });
 test('ostile: un milione di figli', async () => eq(pdfAsText(await quick(tagged(mark(0, T(50, 700, 'testo')), '33 0 R '.repeat(1e6) + '32 0 R', { 32: el('P', 0), 33: '<</S/P/Pg 3 0 R/K[]>>' }), 12e3)), 'testo'));
 test('ostile: 20.000 scritte sparse e una riga di 200.000 lettere', async () => { let s = 7; const rnd = n => (s = s * 16807 % 2147483647) % n; await quick(read(Array.from({ length: 2e4 }, () => T(rnd(560), rnd(800), 'ab' + rnd(99), 4 + rnd(9))).join(''))); await quick(read('BT /F .01 Tf 1 1 Td (' + 'a b '.repeat(5e4) + ') Tj ET')); });
+// Rilievi della revisione di sicurezza. sciolto: finisce in fretta e non blocca mai a lungo chi sta usando l'app.
+const sciolto = async (go, tot = 8000, stop = 400) => { let worst = 0, last = performance.now(), on = true; const tick = () => { const t = performance.now(); worst = Math.max(worst, t - last); last = t; if (on) setImmediate(tick); }; setImmediate(tick); await new Promise(r => setImmediate(r)); const t0 = performance.now(); try { return await go(); } finally { await new Promise(r => setImmediate(r)); on = false; const all = performance.now() - t0; ok(all < tot, `dura ${Math.round(all)} ms`); ok(worst < stop, `blocca ${Math.round(worst)} ms`); } };
+const rep = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join(''), td = (x, y, t) => `1 0 0 1 ${x} ${y} Tm (${t}) Tj `, BT = s => `BT /F 6 Tf ${s}ET`, big = n => `(${'a'.repeat(n)})`, conNote = (a, x = {}) => read('', { 3: `<</Type/Page/Parent 2 0 R${A4}/Contents 4 0 R/Resources<<${F}>>/Annots[${a}]>>`, ...x });
+test('tabella con sotto una riga fatta di testo e campo', async () => { const c = T(50, 700, 'Voce') + T(200, 700, 'Importo') + T(50, 685, 'Affitto') + T(200, 685, '500') + T(50, 670, 'Luce') + T(200, 670, '80') + T(50, 659, 'Tot'); const r = await read(c, { 3: `<</Type/Page/Parent 2 0 R${A4}/Contents 4 0 R/Resources<<${F}>>/Annots[<</Subtype/Widget/FT/Tx/T(totale)/V(580)/Rect[200 656 260 668]>>]>>` }); eq(kinds(r), ['table', 'p', 'field']); });
+test('ostile: una stringa da 1 MB richiamata da migliaia di elementi, note e campi', async () => {
+  await sciolto(() => tagged(mark(0, T(50, 700, 'x')), el('Span', 0, '/ActualText 12 0 R/Alt 12 0 R/E 12 0 R').repeat(3000), { 12: big(1e6) }));
+  await sciolto(() => conNote('<</Subtype/Text/Contents 12 0 R/T 12 0 R>>'.repeat(400), { 12: big(4e6) }));
+  const x = { 12: big(4e6) }; for (let i = 0; i < 40; i++) x[100 + i] = `<</T 12 0 R/TU 12 0 R/Parent ${100 + (i + 1) % 40} 0 R>>`; await sciolto(() => conNote('<</Subtype/Widget/Rect[0 0 9 9]/Parent 100 0 R>>'.repeat(40), x));
+  await sciolto(() => conNote(`<</Subtype/Widget/FT/Ch/Rect[0 0 9 9]/V[${'12 0 R '.repeat(50)}]>>`.repeat(20), { 12: big(4e6) }));
+  await sciolto(() => conNote('<</Subtype/Widget/FT/Tx/Rect[0 0 9 9]/V 12 0 R>>'.repeat(50), { 12: { d: '/Filter/FlateDecode', s: deflateSync(Buffer.alloc(3e7, 97)).toString('latin1') } }));
+});
+test('ostile: un testo sostitutivo lungo ripetuto su migliaia di pezzi', async () => { const n = 3000, r = await sciolto(() => tagged(`BT /F 6 Tf ${rep(n, i => `/Span<</MCID ${i}>>BDC ${td(i % 60 * 10, 790 - (i / 60 | 0) * 3, 'x')}EMC `)}ET`, rep(n, i => el('Span', i, '/ActualText 12 0 R')), { 12: big(20000) })); ok(pdfAsText(r).length < 2.5e6, 'troppo testo: ' + pdfAsText(r).length); ok(r.warnings.some(w => w.code === 'pagina-troppo-complessa'), 'non lo dice'); });
+test('ostile: una tabella enorme fatta di poche scritte, e righe che non fanno tabella', async () => {
+  const r = await sciolto(() => read(BT(rep(1000, i => td(i * 14, 7900, 'x')) + rep(1000, i => td(0, 7890 - i * 7, 'a') + td(14, 7890 - i * 7, 'b'))), {}, '/MediaBox[0 0 14400 8000]')); ok(r.blocks.reduce((s, b) => s + (b.rows ? b.rows.length * b.rows[0].length : 0), 0) <= 20000, 'troppe celle');
+  await sciolto(() => read(BT(rep(12000, i => { const y = (12000 - i) * 7, o = i % 3 * 8; return td(o, y, 'aaaaaa') + td(o + 40 - i % 2 * 12, y, 'bbbbbb'); })), {}, '/MediaBox[0 0 600 90000]'));
+  await sciolto(() => read(BT(rep(12000, i => td(0, (12000 - i) * 7, '-') + td(40, (12000 - i) * 7, 'bb'))), {}, '/MediaBox[0 0 600 90000]'));
+});
+test('ostile: un paragrafo che continua in migliaia di fasce, e 200.000 scritte sulla stessa riga', async () => {
+  const s = 'lorem ipsum dolor sit amet consect'; await sciolto(() => read(BT(rep(6000, i => { const y = (6000 - i) * 20; return td(0, y, s) + td(150, y, s) + td(50, y - 9, s + 'etur'); })), {}, '/MediaBox[0 0 600 120020]'));
+  eq((await sciolto(() => read(BT(rep(200000, i => td(i * 20, 10, 'x'))), {}, '/MediaBox[0 0 4000000 20]'), 15000, 1500)).unreadable, false);
+});
+test('ostile: elenco di figli che contiene sé stesso, e lo stesso campo richiamato mezzo milione di volte', async () => {
+  await sciolto(() => tagged(mark(0, T(50, 700, 'x')), '', { 31: '[<</S/Sect/Pg 3 0 R/K 31 0 R>>]' }), 800);
+  const n = 10000, x = { 3: `<</Type/Page/Parent 2 0 R${A4}/Annots[${rep(n, i => `${100 + i} 0 R `)}]>>`, 31: `<</S/Document/Pg 3 0 R/K[${rep(n, i => `<</Type/OBJR/Obj ${100 + i} 0 R>>`)}${`<</Obj ${99 + n} 0 R>>`.repeat(2e5)}]>>` }; for (let i = 0; i < n; i++) x[100 + i] = '<</Subtype/Widget/FT/Tx/T(a)/Rect[0 0 9 9]>>'; await sciolto(() => tagged('', '', x));
+});
+test('testo invisibile e caratteri di controllo: si leggono ma non finiscono negli appunti', async () => {
+  const r = await read(T(50, 700, 'Visibile') + '3 Tr ' + T(50, 650, 'Nascosto')); eq(r.blocks.map(b => [b.text, b.runs.every(x => x.mute)]), [['Visibile', false], ['Nascosto', true]]);
+  const u = Array.from('curl\r\n\x1b]0;\x07‮a​b\u{e0049}c', c => c).join(''), hex = Buffer.from('﻿' + u, 'utf16le').swap16().toString('hex'); eq((await tagged(mark(0, T(50, 700, 'x')), el('P', 0, `/ActualText<${hex}>`))).blocks[0].text, 'curl ]0; abc');
+});
 await run('Testo');

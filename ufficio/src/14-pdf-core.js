@@ -72,6 +72,12 @@ function pdfText(s){const b=s?.bytes;if(!b)return '';
  if(b[0]===0xEF&&b[1]===0xBB&&b[2]===0xBF)return new TextDecoder().decode(b);
  let t='';for(const c of b)t+=c>=24&&c<32?PDF_DOC_LO[c-24]:c>=128&&c<=160?PDF_DOC_HI[c-128]:String.fromCharCode(c);return t}
 
+// Via i caratteri che non si vedono e cambiano ciò che si legge o si incolla: controlli, versi di scrittura forzati, spazi di larghezza zero, etichette invisibili.
+const pdfTame=s=>s.replace(/\r\n?|[\u2028\u2029]/g,'\n').replace(/[^\P{Cc}\n]+/gu,' ').replace(/[\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu,''),pdfClean=s=>pdfTame(s).replace(/\s+/g,' ').trim();
+// Il testo di una stringa del PDF, al massimo n caratteri: si taglia prima di decodificare, perché la stessa stringa enorme può essere richiamata migliaia di volte.
+const PDF_SAID=new WeakMap();
+function pdfSay(v,n){const c=PDF_SAID.get(v);if(c?.n>=n)return c.n===n?c.text:c.text.slice(0,n);const text=pdfTame(pdfText(v.bytes.length>2*n+4?new PdfStr(v.bytes.subarray(0,2*n+4)):v)).slice(0,n);PDF_SAID.set(v,{n,text});return text}
+
 // Documento. get segue i riferimenti, stream apre un flusso, pages elenca le pagine con i valori ereditati già risolti.
 // La xref si verifica mentre si usa: se a una posizione non c'è l'oggetto promesso, si ricostruisce una volta scorrendo il file.
 const PDF_INHERIT=['Resources','MediaBox','CropBox','Rotate'];

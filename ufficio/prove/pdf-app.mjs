@@ -156,7 +156,7 @@ prova('tutte le pagine arrivano allo screen reader, senza spostare focus e selez
   const l = Array.from({ length: 60 }, (_, i) => ({ s: riga(40, 250, `Parola${i + 1} della pagina`) })); await a.open(makePdf(pages(l)), 'sessanta.pdf'); await a.until(TESTO, 8000, 0);
   await a.eval(`const h=$('pdfPages').children[0].querySelector('h1'),p=$('pdfPages').children[0].querySelector('p');h.tabIndex=-1;h.focus();getSelection().selectAllChildren(p);return 1`); const prima = await a.eval(`getSelection().toString().trim()`);
   await a.until(`Pv.texts.size===60`, 15000); eq(await a.eval(`[document.activeElement.textContent,getSelection().toString().trim(),Pv.page]`), ['Pagina 1', prima, 0]);
-  eq(await a.eval(`[...$('pdfPages').children].slice(0,3).map(e=>[e.getAttribute('role'),e.getAttribute('aria-label')])`), [1, 2, 3].map(n => ['region', `Pagina ${n} di 60`])); const { nodes } = await a.send('Accessibility.getFullAXTree'), t = nodes.filter(n => !n.ignored).map(n => n.name?.value || '').join('\n'); for (const n of [1, 30, 60]) ok(t.includes(`Parola${n} `), `la pagina ${n} non arriva allo screen reader`);
+  eq(await a.eval(`[...$('pdfPages').children].slice(0,3).map(e=>[e.getAttribute('role'),e.getAttribute('aria-label')])`), [1, 2, 3].map(n => ['group', `Pagina ${n} di 60`])); const { nodes } = await a.send('Accessibility.getFullAXTree'), t = nodes.filter(n => !n.ignored).map(n => n.name?.value || '').join('\n'); for (const n of [1, 30, 60]) ok(t.includes(`Parola${n} `), `la pagina ${n} non arriva allo screen reader`);
 });
 prova('documento lungo: oltre il limite c’è un pulsante per ogni pagina', async a => {
   const l = Array.from({ length: 260 }, (_, i) => ({ s: riga(40, 250, `Parola${i + 1} della pagina`) })); await a.open(makePdf(pages(l)), 'lungo.pdf'); await a.until(`Pv.texts.size>=200&&!Pv.reading`, 25000); ok(await a.eval(`Pv.texts.size<=203`), 'troppe pagine tenute');
@@ -209,6 +209,47 @@ prova('con i tag: testo alternativo, lingua, spiegazioni e tabelle arrivano nel 
   eq(await a.eval(`const t=$('pdfPages').querySelector('.pdf-text'),q=s=>t.querySelector(s);return [t.lang,q('[role=img]').getAttribute('aria-label'),q('[lang=en]').textContent,q('abbr').title,q('abbr').textContent.trim(),[...t.querySelectorAll('tr')].map(r=>[...r.children].map(c=>c.getAttribute('role')+':'+c.textContent)),[...t.querySelectorAll('ul>li')].map(l=>l.textContent),!!q('b')]`), ['it', 'Un gatto <b>grasso</b>', 'Hello there', 'Nazioni Unite', 'ONU', [['columnheader:Nome', 'columnheader:Anni'], ['cell:Anna', 'cell:30']], ['uno', 'due'], false]);
   const { nodes } = await a.send('Accessibility.getFullAXTree'), say = nodes.filter(n => !n.ignored).map(n => n.role?.value + ':' + (n.name?.value || '')); for (const want of ['image:Un gatto <b>grasso</b>', 'columnheader:Nome', 'cell:30']) ok(say.includes(want), want + ' non arriva allo screen reader: ' + say.filter(s => /img|image|cell|table|column/i.test(s)).join(' | '));
   await a.open(makePdf(brani()), 'dopo.pdf'); await a.until(TESTO, 8000, 0); eq(await a.eval(`$('pdfPages').textContent.includes('Hello')`), false);
+});
+// Pagina con tag fatta di pezzi: [contenuto, elemento]. Ogni elemento è [tipo, figli o numero, altro].
+const conTag = (parti, albero, more = '', page = '') => { const o = { ...pages([{ t: '', s: '', more: page }]), 1: `<</Type/Catalog/Pages 2 0 R/StructTreeRoot 50 0 R${more}>>`, 21: { s: parti.map((c, n) => c.startsWith('!') ? c.slice(1) : `/P<</MCID ${n}>>BDC ${c} EMC `).join('') } }; const el = ([t, k, m = '']) => `<</S/${t}/Pg 20 0 R/K[${(Array.isArray(k) ? k : [k]).map(x => Array.isArray(x) ? el(x) : x).join(' ')}]${m}>>`; o[50] = `<</K[${albero.map(el).join('')}]>>`; return o; };
+const FOGLIO = `const t=$('pdfPages').querySelector('.pdf-text'),q=s=>t.querySelector(s),all=s=>[...t.querySelectorAll(s)];`;
+prova('parole intere allo screen reader anche se il PDF le scrive a lettere', async a => {
+  let x = 40, s = ''; const w = { i: 2.442, l: 2.442 }; for (const c of 'Molto vicine') { s += riga(x.toFixed(3), 250, c); x += { M: 9.163, o: 6.116, l: 2.442, t: 3.058, v: 5.5, i: 2.442, c: 5.5, n: 6.116, e: 6.116, ' ': 3.058 }[c]; }
+  await a.open(makePdf(pages([{ t: '', s: s + riga(40, 200, 'Testo normale') }])), 'lettere.pdf'); await a.until(TESTO, 8000, 0);
+  eq(await a.eval(FOGLIO + `return [t.getAttribute('lang'),all('p')[0].textContent.trim(),all('p')[0].querySelectorAll('.b').length]`), ['', 'Molto vicine', 1]);
+  // Le lettere trasparenti restano sopra quelle vere.
+  const r = await a.eval(FOGLIO + `const n=all('p')[0].querySelector('.b').firstChild,g=document.createRange(),p=$('pdfPages').children[0].getBoundingClientRect(),k=pdfPx();return [0,5,11].map(i=>{g.setStart(n,i);g.setEnd(n,i+1);const b=g.getBoundingClientRect();return Math.round((b.left+b.right)/2/k-p.left/k)})`); for (const [i, v] of [[0, 44.6], [1, 68], [2, 99]]) ok(Math.abs(r[i] - v) < 7, r.join());
+  await tira(a, [0, 41, 253], [0, 110, 253]); eq(await a.eval(COPIA), 'Molto vicine');
+});
+prova('tabelle con tag: intestazioni di riga, celle unite e vuote, campi dentro le celle', async a => {
+  const o = conTag([riga(40, 300, 'Anno'), riga(120, 300, 'Vendite'), riga(40, 280, 'Nord'), riga(120, 280, '12'), riga(180, 280, '15'), riga(40, 260, 'Sud'), riga(180, 260, '9')], [['Table', [['TR', [['TH', 0], ['TH', 1, '/A<</O/Table/ColSpan 2/Scope/Column>>']]], ['TR', [['TH', 2], ['TD', 3], ['TD', 4]]], ['TR', [['TH', 5, '/A<</O/Table/Scope/Row>>'], ['TD', []], ['TD', 6]]]]]]);
+  await a.open(makePdf(o), 'celle.pdf'); await a.until(TESTO, 8000, 0);
+  eq(await a.eval(FOGLIO + `return all('tr').map(r=>[...r.children].map(c=>[c.getAttribute('role'),c.colSpan,c.textContent.trim()]))`), [[['columnheader', 1, 'Anno'], ['columnheader', 2, 'Vendite']], [['rowheader', 1, 'Nord'], ['cell', 1, '12'], ['cell', 1, '15']], [['rowheader', 1, 'Sud'], ['cell', 1, ''], ['cell', 1, '9']]]);
+  await a.eval(`getSelection().selectAllChildren($('pdfPages'))`); eq(await a.eval(COPIA), 'Anno\tVendite\nNord\t12\t15\nSud\t\t9');
+});
+prova('elenchi annidati, codice con i suoi a capo, titoli oltre il sesto livello', async a => {
+  const o = conTag([riga(40, 300, 'Uno'), riga(60, 285, 'Dentro'), riga(40, 270, 'Due'), riga(40, 250, 'if x:') + riga(60, 238, 'y'), riga(40, 200, 'Settimo')], [['L', [['LI', [['LBody', [0, ['L', [['LI', 1]]]]]]], ['LI', 2]]], ['Code', 3], ['H7', 4]]);
+  await a.open(makePdf(o), 'vario.pdf'); await a.until(TESTO, 8000, 0);
+  eq(await a.eval(FOGLIO + `return [all(':scope>ul>li').length,all('ul ul>li').map(l=>l.textContent.trim()),all('pre').map(p=>p.textContent.trim()),all('[role=heading]').map(h=>[h.getAttribute('aria-level'),h.textContent.trim()])]`), [2, ['Dentro'], ['if x:\ny'], [['7', 'Settimo']]]);
+  await a.eval(`getSelection().selectAllChildren($('pdfPages'))`); eq(await a.eval(COPIA), 'Uno\nDentro\nDue\nif x:\ny\nSettimo'); await a.key('Alt+Maiusc+PageDown'); await a.until(`document.activeElement.textContent.trim()==='Settimo'`);
+});
+prova('immagini senza descrizione, campi e testi dell’app: nome, lingua e posto giusti', async a => {
+  const img = 'q 80 0 0 60 40 100 cm /I Do Q', o = conTag([img, riga(40, 300, 'The text')], [['Figure', 0, '/A<</O/Layout/BBox[40 100 120 160]>>'], ['P', 1]], '/Lang(en)/AcroForm<</Fields[60 0 R 61 0 R]>>', '/Annots[60 0 R 61 0 R]'); o[30] = { d: '/Type/XObject/Subtype/Image/Width 2/Height 2/BitsPerComponent 8/ColorSpace/DeviceGray', s: 'abcd' }; o[20] = o[20].replace('<</Font', '<</XObject<</I 30 0 R>>/Font');
+  o[60] = '<</Type/Annot/Subtype/Widget/FT/Tx/T(NOM)/V(Smith)/Rect[40 40 140 60]/P 20 0 R>>'; o[61] = '<</Type/Annot/Subtype/Widget/FT/Tx/T(undefined)/Rect[40 10 140 30]/P 20 0 R>>';
+  await a.open(makePdf(o), 'campi.pdf'); await a.until(TESTO, 8000, 0);
+  eq(await a.eval(FOGLIO + `const f=q('[role=img]');return [t.lang,f.getAttribute('aria-label'),f.lang,all('p.say').map(p=>p.textContent),all('.say .mute').map(p=>p.lang)]`), ['en', 'Immagine senza descrizione', 'it', ['Campo NOM: Smith', 'Campo senza nome: vuoto'], ['it', 'it']]);
+  // Ogni scritta che si sente sta dove sta la cosa nella pagina, e non intralcia il mouse.
+  const qui = await a.eval(FOGLIO + `const p=$('pdfPages').children[0].getBoundingClientRect(),k=pdfPx();return [q('[role=img]'),all('p.say')[0]].map(e=>{const r=e.getBoundingClientRect();return [r.left-p.left,r.top-p.top,r.width,r.height].map(v=>Math.round(v/k)).concat(getComputedStyle(e).pointerEvents)})`); eq(qui, [[40, 240, 80, 60, 'none'], [40, 340, 100, 20, 'none']]);
+  await a.said(300); await a.key('Alt+Maiusc+i'); await wait(150); ok((await a.eval(`$('dlgBody').textContent`)).includes('un’immagine senza descrizione'), 'la descrizione tace le immagini');
+});
+prova('spiegazioni, testo in parte illeggibile, scritte di contorno', async a => {
+  const o = conTag([riga(40, 300, 'ON') + riga(54, 300, 'U') , riga(40, 280, 'Corpo del testo'), '!/Artifact BMC ' + riga(40, 20, 'Riservato') + 'EMC '], [['P', [['Span', 0, '/E(Nazioni Unite)']]], ['P', 1]]);
+  await a.open(makePdf(o), 'contorno.pdf'); await a.until(TESTO, 8000, 0);
+  eq(await a.eval(FOGLIO + `return [all('abbr').length,q('abbr').title,all('[aria-hidden=true]').map(e=>e.textContent.trim())]`), [1, 'Nazioni Unite', ['Riservato']]);
+  await a.eval(`getSelection().selectAllChildren($('pdfPages'))`); ok(!(await a.eval(COPIA)).includes('Riservato'), 'Ctrl+A copia anche il contorno'); await tira(a, [0, 39, 23], [0, 100, 23]); eq(await a.eval(COPIA), 'Riservato');
+  const { nodes } = await a.send('Accessibility.getFullAXTree'); ok(!nodes.some(n => !n.ignored && /Riservato/.test(n.name?.value || '')), 'lo screen reader legge il contorno');
+  const strano = pages([{ t: 'Si legge', s: 'BT /G 11 Tf 40 250 Td <F100F101F102F103F104F105F106F107F108F109F10AF10BF10CF10DF10EF10F> Tj ET ' }], { 30: '<</Type/Font/Subtype/Type0/BaseFont/X/Encoding/Identity-H/DescendantFonts[<</Type/Font/Subtype/CIDFontType2/BaseFont/X/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/DW 500>>]>>' }); strano[20] = strano[20].replace('<</Font<<', '<</Font<</G 30 0 R');
+  await a.open(makePdf(strano), 'strano.pdf'); await a.until(TESTO, 8000, 0); eq(await a.eval(FOGLIO + `return [q('.why').textContent,q('.why').lang]`), ['Una parte del testo di questa pagina non si può leggere.', 'it']);
 });
 // Segnalibri, miniature e link.
 const libro = () => { const l = Array.from({ length: 5 }, (_, i) => ({ t: 'Capitolo ' + (i + 1), s: riga(40, 250, 'Testo del capitolo ' + (i + 1)) + (i ? '' : riga(40, 200, 'Vedi il capitolo quattro oppure il sito web') + riga(40, 180, 'Vedi lo script e altro')) })); const o = pages(l), a = (n, box, s) => { o[n] = `<</Type/Annot/Subtype/Link/Rect[${box}]${s}>>`; };
@@ -309,6 +350,20 @@ prova('ricerca in 400 pagine: mostra subito il primo, cambia parola senza mescol
 });
 prova('un file ostile non chiude la scheda', async a => {
   const d = deflateSync(Buffer.from('[' + '()'.repeat(32e6))); await a.pick(makePdf(onePage('', '', { 4: { d: '/Filter/FlateDecode', s: d } })), 'ostile.pdf'); await a.until(`state.mode==='pdf'&&Pv.ready`, 18000); await a.eval(`setMode('word')`); eq(await a.eval(`state.mode`), 'word'); await a.open(blu(), 'dopo.pdf'); eq(await a.eval(COLORE), [0, 0, 255]);
+});
+prova('ostile: curve lunghissime e tratteggi fitti non bloccano la scheda', async a => {
+  const misura = `window.M={w:0};let l=performance.now();const c=new MessageChannel();c.port1.onmessage=()=>{const n=performance.now();M.w=Math.max(M.w,n-l);l=n;setTimeout(()=>c.port2.postMessage(0),0)};c.port2.postMessage(0);return 1`;
+  for (const [n, s] of [['curve', '1 w ' + '0 0 m 40000000 10 30 40000000 500 500 c S '.repeat(20)], ['piene', '0 1 0 rg ' + '0 0 m 40000000 10 30 40000000 500 500 c f '.repeat(20)], ['ritagli', '0 0 m 40000000 10 30 40000000 500 500 c W n '.repeat(10) + '0 0 9 9 re f'], ['tratti', '1 w [2 2] 0 d 0 0 m 4000000 10 30 4000000 500 500 c S'], ['fitti', '1 w [.001 .001] 0 d ' + '0 0 m 300 400 l 10 300 l S '.repeat(50)]]) {
+    if (n === 'curve') { await a.open(rosso(), 'r.pdf'); await a.eval(misura); }
+    await a.eval(`M.w=0`); const t = Date.now(); await a.pick(makePdf(pages([{ s }])), n + '.pdf'); await a.until(`Pv.name==='${n}'&&Pv.ready`, 15000); await a.eval(`const c=document.querySelector('#pdfPages canvas');c.getContext('2d').getImageData(5,5,1,1);await new Promise(r=>requestAnimationFrame(()=>setTimeout(r)));return 1`);
+    const ms = Date.now() - t; ok(ms < 4000, `${n}: ${ms} ms`);
+  }
+});
+prova('una curva che esce di molto dal foglio si vede dove deve', async a => {
+  // Le stesse curve con i punti di controllo lontani: spezzate e intere devono dare lo stesso disegno.
+  await a.open(makePdf(pages([{ s: '8 w 0 0 1 RG 20 20 m 900000 30 900000 350 20 380 c S 1 0 0 rg 60 100 m 60 900000 250 900000 250 100 c f' }])), 'c.pdf');
+  const at = (x, y) => a.eval(`const c=document.querySelector('#pdfPages canvas'),k=c.width/300;return [...c.getContext('2d').getImageData(${x}*k,(400-${y})*k,1,1).data].slice(0,3)`);
+  eq(await at(155, 250), [255, 0, 0]); eq(await at(155, 60), [255, 255, 255]); eq(await at(280, 250), [255, 255, 255]); eq(await at(100, 20), [0, 0, 255]); eq(await at(40, 380), [0, 0, 255]); eq(await at(55, 200), [255, 255, 255]);
 });
 prova('motore: quattro riquadri fanno la pagina intera, punto per punto', async a => {
   const gs = '/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>/ExtGState<</M<</BM/Multiply/ca .6>>/S<</SMask<</S/Luminosity/G 20 0 R>>>>>>/Shading<</S<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 200 200]/Extend[true true]/Function<</FunctionType 2/Domain[0 1]/N 1/C0[1 0 0]/C1[0 0 1]>>>>>>/Pattern<</P 21 0 R>>';
