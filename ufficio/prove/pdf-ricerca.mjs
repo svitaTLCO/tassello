@@ -20,7 +20,7 @@ test('maiuscole, parola intera, segni cercati alla lettera', async () => {
 });
 test('si trovano anche celle, testo alternativo, campi e note', async () => {
   const d = await doc(T(50, 720, 'Articolo') + T(300, 720, 'Prezzo') + T(50, 705, 'Penna') + T(300, 705, '1,50') + T(50, 690, 'Gomma') + T(300, 690, '0,80'), { 30: '<</Type/Annot/Subtype/Text/Rect[10 10 20 20]/Contents(da rivedere)/T(Anna)>>', 31: '<</Type/Annot/Subtype/Widget/FT/Tx/Rect[50 100 150 120]/T(citta)/V(Torino)>>' }, undefined, '/Annots[30 0 R 31 0 R]');
-  eq(await cerca(d, '1,50'), ['[1,50]']); eq(await cerca(d, 'penna 1,50'), []); eq(await cerca(d, 'rivedere'), ['Nota di Anna: da [rivedere]']); eq(await cerca(d, 'torino'), ['citta: [Torino]']);
+  eq(await cerca(d, '1,50'), ['[1,50]']); eq(await cerca(d, 'penna 1,50'), []); eq(await cerca(d, 'rivedere'), ['da [rivedere]']); eq(await cerca(d, 'torino'), ['[Torino]']);
 });
 const molte = (n, f) => { const o = { 1: '<</Type/Catalog/Pages 2 0 R>>', ...FONT, 2: `<</Type/Pages/MediaBox[0 0 595 842]/Resources<</Font<</F 9 0 R>>>>/Count ${n}/Kids[${Array.from({ length: n }, (_, i) => `${10 + 2 * i} 0 R`).join(' ')}]>>` }; for (let i = 0; i < n; i++) { o[10 + 2 * i] = `<</Type/Page/Parent 2 0 R/Contents ${11 + 2 * i} 0 R>>`; o[11 + 2 * i] = { s: f(i) }; } return makePdf(o); };
 test('300 pagine: i risultati arrivano strada facendo, dalla pagina in cui si è, e si può smettere', async () => {

@@ -365,6 +365,10 @@ prova('una curva che esce di molto dal foglio si vede dove deve', async a => {
   const at = (x, y) => a.eval(`const c=document.querySelector('#pdfPages canvas'),k=c.width/300;return [...c.getContext('2d').getImageData(${x}*k,(400-${y})*k,1,1).data].slice(0,3)`);
   eq(await at(155, 250), [255, 0, 0]); eq(await at(155, 60), [255, 255, 255]); eq(await at(280, 250), [255, 255, 255]); eq(await at(100, 20), [0, 0, 255]); eq(await at(40, 380), [0, 0, 255]); eq(await at(55, 200), [255, 255, 255]);
 });
+prova('ricerca nei campi: trova il valore al suo posto, non le parole dell’app', async a => {
+  await a.open(makePdf(campo(1, '/V(Lucia Verdi)')), 'm.pdf'); await a.until('Pv.texts.size===1'); await a.key('Ctrl+f'); await scrivi(a, 'Verdi'); await a.until(`/^1 di 1/.test($('findCount').textContent)`); eq(await a.eval(`[Pv.find.range.toString(),!!Pv.find.range.startContainer.parentElement.closest('.say')]`), ['Verdi', true]);
+  await a.open(makePdf(campo(1, '')), 'v.pdf'); await a.until('Pv.texts.size===1'); await a.key('Ctrl+f'); await scrivi(a, 'vuoto'); await a.until(`/Nessun risultato/.test($('findCount').textContent)`);
+});
 // Accessibilità: rilievi della revisione.
 prova('cursore nel testo: si sceglie e si copia con la sola tastiera', async a => {
   await a.open(makePdf(brani()), 'b.pdf'); await a.until('Pv.texts.size===2'); await a.said(); await a.key('F7'); ok((await a.said(300)).some(t => /cursore nel testo/i.test(t)), 'non lo dice'); ok(await a.eval(`const c=document.querySelector('.pdf-caret')?.getBoundingClientRect(),s=$('pdfScroll').getBoundingClientRect();return c&&c.height>8&&c.left>s.left&&c.top>s.top&&c.bottom<s.bottom`), 'il cursore non si vede');

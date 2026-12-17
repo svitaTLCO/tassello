@@ -184,7 +184,7 @@ function pdfFold(s,match){const odd=[];let out=s,grow=0;if(/[^\t\n -~]/.test(s))
 // Dalla posizione nella forma ridotta a quella vera; end: la fine di un risultato.
 function pdfUnfold(odd,p,end){let a=0,b=odd.length;while(a<b){const m=(a+b)>>1;if(end?odd[m][0]<p:odd[m][0]<=p)a=m+1;else b=m}if(!a)return p;const [f,t,x,y]=odd[a-1];return p<t?end?y:x:p===t&&end?y:y+p-t}
 // Le parti di una pagina in cui si cerca, nello stesso ordine in cui lo strato di testo le mette nella pagina.
-const pdfLeaves=read=>read.blocks.flatMap(b=>b.rows?b.rows.flat():[b]),pdfLeafText=b=>b.kind==='field'?`${b.alt}: ${b.text}`:b.kind==='note'?`Nota${b.alt?' di '+b.alt:''}: ${b.text}`:b.text||b.alt||'';
+const pdfLeaves=read=>read.blocks.flatMap(b=>b.rows?b.rows.flat():[b]),pdfLeafText=b=>b.mute?'':b.kind==='field'||b.kind==='note'?b.text:b.text||b.alt||'';
 function pdfSearcher(doc){const pages=[],word=/[\p{L}\p{N}_]/u;let kept=0;
  const load=async(i,signal)=>{const read=await pdfRead(doc,i,{signal}),l=pdfLeaves(read).map(pdfLeafText),at=[];let n=0;for(const s of l){at.push(n);n+=s.length+1}const p={text:l.join('\n'),at,blind:read.scan||read.unreadable};if(kept+n<5e7){kept+=n;pages[i]=p}return p};
  // onPage(pagina,risultati) arriva man mano, cominciando dalla pagina from. I risultati finali sono nell'ordine del documento.
