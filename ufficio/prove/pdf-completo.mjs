@@ -42,6 +42,12 @@ test('glifi Type 3 con immagini in linea: si preparano una volta sola', async ()
   let made = 0; const d = await pdfOpen(makePdf(onePage('0 0 1 rg BT /F 10 Tf 0 10 Td (aaaaabab) Tj ET', '/Font<</F 12 0 R>>', { 12: font, 13: g('00'), 14: g('FF') }, box100))), c = makeCanvas(100, 100); await pdfRender(d, d.pages[0], c.ctx, { makePath, makeCanvas: (w, h) => { made++; return makeCanvas(w, h); } });
   eq([15, 45, 65, 55, 75].map(x => rgb(c.ctx.pixel(x, 85))), [B, B, B, W, W]); ok(made <= 2, made);
 });
+test('sfumatura fra due cerchi separati e senza prolungamento: si vede anche il cerchio grande', async () => {
+  const go = async ext => { const r = await draw('/S sh', `/Shading<</S<</ShadingType 3/ColorSpace/DeviceRGB/Coords[90 50 0 30 50 20]/Extend[${ext}]/Function<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 0 1]/N 1>>>>>>`); eq(r.warnings, []); return r; };
+  // In (30,50) le soluzioni sono t=.75 (dentro) e t=1.5 (fuori): senza prolungamento vale la prima.
+  for (const ext of ['false false', 'true false']) { const r = await go(ext); near(r.p(30, 50), [64, 0, 191], 3); near(r.p(60, 50), [64, 0, 191], 6); eq(r.p(5, 50), W); eq(r.p(95, 50), W); eq(r.p(50, 90), W); }
+  const r = await go('false true'); eq(r.p(30, 50), B); eq(r.p(5, 50), B);
+});
 test('UserUnit ingrandisce la pagina', async () => { const r = await draw('1 0 0 rg 0 0 10 10 re f', '', {}, box100 + '/UserUnit 2'); eq([r.c.width, r.c.height], [200, 200]); eq(r.p(19, 19), R); eq(r.p(21, 21), W); });
 const layers = (dict, cfg) => ({ 1: `<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[20 0 R 21 0 R]/D<<${cfg}>>>>>>`, 20: '<</Type/OCG/Name(a)>>', 21: '<</Type/OCG/Name(b)/Usage<</View<</ViewState/OFF>>>>>>', 22: `<</Type/OCMD${dict}>>` }), seen = async (ve, cfg = '/OFF[21 0 R]') => (await draw('/OC /P BDC 1 0 0 rg 0 0 100 100 re f EMC', '/Properties<</P 22 0 R>>', layers(ve, cfg))).p(5, 5)[1] === 0;
 test('livelli: espressioni VE', async () => { eq([await seen('/VE[/And 20 0 R 21 0 R]'), await seen('/VE[/Or 20 0 R 21 0 R]'), await seen('/VE[/And 20 0 R[/Not 21 0 R]]'), await seen('/VE[/Not[/Or 20 0 R 21 0 R]]')], [false, true, true, false]); });

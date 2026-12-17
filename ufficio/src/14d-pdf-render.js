@@ -247,15 +247,20 @@ class PdfPainter{
   const cs=await pdfColorSpace(doc,d.get('ColorSpace')??null,this.res),fn=d.has('Function')?await pdfFunction(doc,d.get('Function')):null,nums=async k=>(await doc.list(d.get(k))).map(Number),alpha=this.s.ca,bg=await nums('Background'),bb=await doc.box(d.get('BBox'));if(!cs||type<4&&!fn)return skip();
   if(back&&bg.length>=cs.n){this.brush([1,0,0,1,0,0],alpha);this.c.fillStyle=this.ink(cs.rgb(bg)).css;this.c.fillRect(b.x,b.y,b.w,b.h)}
   this.save();try{if(bb){const q=this.makePath();q.rect(bb[0],bb[1],bb[2]-bb[0],bb[3]-bb[1]);this.clipTo(q,'nonzero',m,pdfBounds(m,bb))}
-   if(type===2||type===3){const k=await nums('Coords'),dom=await nums('Domain'),ext=await doc.list(d.get('Extend'));if(k.length<(type===2?4:6)||!k.every(Number.isFinite))return skip();this.brush(m,alpha);const c=this.c,g=type===2?c.createLinearGradient(k[0],k[1],k[2],k[3]):c.createRadialGradient(k[0],k[1],Math.max(0,k[2]),k[3],k[4],Math.max(0,k[5])),[a,z]=dom.length===2?dom:[0,1];
+   let ball=null;if(type===2||type===3){const k=await nums('Coords'),dom=await nums('Domain'),ext=await doc.list(d.get('Extend'));if(k.length<(type===2?4:6)||!k.every(Number.isFinite))return skip();const [a,z]=dom.length===2?dom:[0,1];
+    // Due cerchi uno fuori dall'altro e senza prolungamento: il canvas sceglie sempre il cerchio più avanti, anche se non si vede. Si fa punto per punto.
+    ball=type===3&&(ext[0]!==true||ext[1]!==true)&&Math.hypot(k[3]-k[0],k[4]-k[1])>Math.abs(k[5]-k[2])?{k,ext,tab:Array.from({length:1025},(_,i)=>[...cs.rgb(fn([a+(z-a)*i/1024]))])}:null;
+    if(!ball){this.brush(m,alpha);const c=this.c,g=type===2?c.createLinearGradient(k[0],k[1],k[2],k[3]):c.createRadialGradient(k[0],k[1],Math.max(0,k[2]),k[3],k[4],Math.max(0,k[5]));
     if(ext[0]!==true)g.addColorStop(0,'rgba(0,0,0,0)');
     // I colori si calcolano una volta per sfumatura. Delle 257 prove restano solo quelle che una riga dritta fra le vicine non dà già.
     const memo=doc.shades??=new WeakMap(),raw=d.get('ColorSpace');let e=memo.get(o);if(!e||e.cs!==cs&&raw instanceof PdfName){const ts=Array.from({length:257},(_,i)=>i/256);for(const b of fn.breaks||[]){const t=(b-a)/(z-a);if(t>1e-6&&t<1-1e-6)ts.push(t-1e-7,t)}ts.sort((x,y)=>x-y);memo.set(o,e={cs,all:ts.map(t=>[t,[...cs.rgb(fn([a+(z-a)*t]))]])});e.few=pdfStops(e.all)}
     for(const [t,v] of this.s.xf?e.all:e.few)g.addColorStop(t,this.ink(v).css);if(ext[1]!==true)g.addColorStop(1,'rgba(0,0,0,0)');
-    const r=pdfBounds(inv,[b.x,b.y,b.x+b.w,b.y+b.h]);c.fillStyle=g;c.fillRect(r[0],r[1],r[2]-r[0],r[3]-r[1]);return}
+    const r=pdfBounds(inv,[b.x,b.y,b.x+b.w,b.y+b.h]);c.fillStyle=g;c.fillRect(r[0],r[1],r[2]-r[0],r[3]-r[1]);return}}
    // Gli altri tipi si calcolano punto per punto su un foglio grande quanto l'area visibile, o meno se è enorme.
    const f=Math.max(1,Math.sqrt(b.w*b.h/4e6)),w=Math.ceil(b.w/f),h=Math.ceil(b.h/f),px=new Uint8ClampedArray(w*h*4),put=(i,c)=>{px[i]=c[0];px[i+1]=c[1];px[i+2]=c[2];px[i+3]=255};
-   if(type===1){let dom=await nums('Domain');if(dom.length<4)dom=[0,1,0,1];const t=pdfInverse(pdfMul(pdfMatrix(await nums('Matrix'))||[1,0,0,1,0,0],m));if(!t)return skip();for(let y=0,i=0;y<h;y++){if(!(y&15))await this.pause();for(let x=0;x<w;x++,i+=4){const q=pdfPoint(t,b.x+(x+.5)*f,b.y+(y+.5)*f);if(q[0]>=dom[0]&&q[0]<=dom[1]&&q[1]>=dom[2]&&q[1]<=dom[3])put(i,cs.rgb(fn(q)))}}}
+   if(ball){const {k:[x0,y0,r0,x1,y1,r1],ext,tab}=ball,dx=x1-x0,dy=y1-y0,dr=r1-r0,A=dx*dx+dy*dy-dr*dr,fit=t=>r0+t*dr>=0&&(t>=0||ext[0]===true)&&(t<=1||ext[1]===true);
+    for(let y=0,i=0;y<h;y++){if(!(y&31))await this.pause();for(let x=0;x<w;x++,i+=4){const q=pdfPoint(inv,b.x+(x+.5)*f,b.y+(y+.5)*f),X=q[0]-x0,Y=q[1]-y0,B=X*dx+Y*dy+r0*dr,D=B*B-A*(X*X+Y*Y-r0*r0);if(D<0)continue;const s=Math.sqrt(D);let t=(B+s)/A;if(!fit(t)){t=(B-s)/A;if(!fit(t))continue}put(i,tab[pdfClamp(Math.round(t*1024),0,1024)])}}}
+   else if(type===1){let dom=await nums('Domain');if(dom.length<4)dom=[0,1,0,1];const t=pdfInverse(pdfMul(pdfMatrix(await nums('Matrix'))||[1,0,0,1,0,0],m));if(!t)return skip();for(let y=0,i=0;y<h;y++){if(!(y&15))await this.pause();for(let x=0;x<w;x++,i+=4){const q=pdfPoint(t,b.x+(x+.5)*f,b.y+(y+.5)*f);if(q[0]>=dom[0]&&q[0]<=dom[1]&&q[1]>=dom[2]&&q[1]<=dom[3])put(i,cs.rgb(fn(q)))}}}
    else{const list=await this.mesh(o,type,cs,fn,await nums('Decode'),pdfMul(m,[1/f,0,0,1/f,-b.x/f,-b.y/f]));let n=0;for(const t of list){n+=64+pdfTriangle(px,w,h,t);if(n>65536){n=0;await this.pause()}}}
    this.brush([f,0,0,f,b.x,b.y],alpha);this.c.drawImage(pdfSurface({w,h,rgba:px},this.makeCanvas),0,0)}finally{this.restore()}}
  // Maglie: triangoli liberi (4), griglie (5), superfici di Coons (6) e tensoriali (7). Restituisce triangoli con i colori ai vertici.

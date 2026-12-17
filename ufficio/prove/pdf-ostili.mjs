@@ -36,7 +36,7 @@ const CASI = {
 };
 const workerData = process.env.PDF_CASO;
 if (workerData) {
-  const M = load(['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js', '14e-pdf-images.js', '14f-pdf-color.js']), [make, , how] = CASI[workerData], t = () => performance.now(); let b = make();
+  const M = load(['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js', '14e-pdf-images.js', '14f-pdf-color.js']), [make, , how] = CASI[workerData], t = () => process.cpuUsage().user / 1000; let b = make(); // tempo di CPU: non dipende da quanto è occupato il computer
   const from = t(); let code = '', warnings = [];
   try {
     if (how === 'negativa' || how === 'ripetuto') {
