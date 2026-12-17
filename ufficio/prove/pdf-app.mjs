@@ -460,6 +460,20 @@ prova('stampa annullata a metà: niente resta e niente si stampa', async a => {
   await a.until(`!$('modalbg').hidden&&/stampa/i.test($('dlgTitle').textContent)`); await wait(150); await a.key('Escape'); await a.until(`$('modalbg').hidden`); await wait(300);
   eq(await a.eval(`[window.pronto,$('pdfPrint').childElementCount,document.querySelectorAll('canvas:not(.pdf-page canvas)').length]`), [0, 0, 0]); ok((await a.said(300)).some(t => /annullata/i.test(t)));
 });
+prova('stampa: con la vista ruotata i fogli restano come nel PDF', async a => {
+  await a.open(tre(), 't.pdf'); await a.eval(`pdfRotate(90);return 1`); await a.eval(PRONTO); await a.eval(`runCommand('print');return 1`); await a.until('window.pronto===1', 15000);
+  eq(await a.eval(`[...$('pdfPrint').querySelectorAll('img')].map(m=>m.naturalWidth<m.naturalHeight)`), [true, false, false]);
+});
+prova('stampa: una pagina senza spazio per disegnarla lo dice, le altre si stampano', async a => {
+  await a.open(tre(), 't.pdf'); await a.eval(PRONTO); await a.eval(`const g=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(...r){return this.width>1300&&this.width<1500?null:g.apply(this,r)};return 1`); await a.said();
+  await a.eval(`runCommand('print');return 1`); await a.until('window.pronto===1', 15000); const d = (await a.said(300)).join(' '); ok(/pagina 2/i.test(d) && /bianc/.test(d), d); eq(await a.eval(`$('pdfPrint').querySelectorAll('.pdf-pp').length`), 3);
+});
+prova('stampa: un tetto di pagine per volta, e le immagini non si decodificano tutte insieme', async a => {
+  await a.open(molte(150), 'm.pdf'); await a.eval(PRONTO); await a.eval(`window.dec=0;const w=HTMLImageElement.prototype.decode;HTMLImageElement.prototype.decode=function(){window.dec++;return w.call(this)};runCommand('print');return 1`); await a.until(`!$('modalbg').hidden&&$('dlg_to')`);
+  const to = +(await a.eval(`$('dlg_to').value`)); ok(to < 150 && to >= 60, 'proposta ' + to); ok(/al massimo/i.test(await a.eval(`$('dlgBody').textContent`)), 'non dice il limite');
+  await a.eval(`$('dlg_from').value='1';$('dlg_to').value='150';$('okDlg').click();return 1`); await a.until(`$('dlg_to').getAttribute('aria-invalid')==='true'`);
+  await a.eval(`$('dlg_from').value='1';$('dlg_to').value='3';$('okDlg').click();return 1`); await a.until('window.pronto===1', 15000); eq(await a.eval(`window.dec`), 0);
+});
 prova('stampa di molte pagine: prima si sceglie l’intervallo', async a => {
   await a.open(molte(60), 'm.pdf'); await a.eval(PRONTO); await a.eval(`runCommand('print');return 1`); await a.until(`!$('modalbg').hidden&&$('dlg_from')&&$('dlg_to')`); eq(await a.eval(`[$('dlg_from').value,$('dlg_to').value]`), ['1', '60']);
   await a.eval(`$('dlg_from').value='3';$('dlg_to').value='4';$('okDlg').click();return 1`); await a.until('window.pronto===1', 15000); eq(await a.eval(`$('pdfPrint').querySelectorAll('img').length`), 2);

@@ -409,19 +409,25 @@ function pdfRestoreView(){const v=Pv.view;Pv.view=null;Pv.kept=Pv.doc;const n=Pv
  if([90,180,270].includes(v.turn))pdfRotate(v.turn);if(v.fit==='width'||v.fit==='page')pdfZoom(v.fit);else if(ok(v.zoom)&&v.zoom>0&&v.zoom<=8&&!v.fit)pdfZoom(v.zoom);if(Number.isInteger(v.page)&&v.page>0&&v.page<n)pdfGoTo(v.page)}
 // Stampa: ogni pagina diventa un'immagine a PDF_DPI punti per pollice, una alla volta, su un foglio delle sue misure. Oltre 50 pagine si sceglie prima l'intervallo.
 const PDF_DPI=200;
-async function pdfPrint(){const {doc}=Pv,n=doc.pages.length;let from=0,to=n-1;
- if(n>50){const v=await modal('Stampa',`<p>Il documento ha ${pdfPagesSay(n)}. Quali pagine vuoi stampare?</p>`,[{id:'from',label:'Dalla pagina',type:'number',value:1,min:1,max:n},{id:'to',label:'Alla pagina',type:'number',value:n,min:1,max:n}],'Prepara la stampa',{validate:v=>dlgNum(v.to)<dlgNum(v.from)?{msg:'L’ultima pagina deve venire dopo la prima.',field:'to'}:null});if(!v)return;from=Math.round(dlgNum(v.from))-1;to=Math.round(dlgNum(v.to))-1}
- const all=to-from+1,stop=new AbortController(),box=$('pdfPrint'),css=$('pdfPrintCss'),urls=[],sizes=new Map(),k=PDF_DPI/72;let close=null,done=false;
+// Le pagine si stampano come sono nel PDF (la rotazione della vista non conta), entro un tetto di punti per volta:
+// oltre, la memoria del browser non basta. Le immagini si caricano una alla volta e si decodificano solo stampando.
+const PDF_PRINT_MAX=4e8;
+async function pdfPrint(){const {doc}=Pv,n=doc.pages.length,k=PDF_DPI/72,dots=i=>{const v=pdfViewport(doc.pages[i],k,true,0);return Math.ceil(v.w)*Math.ceil(v.h)},fits=(a,b)=>{let t=0;for(let i=a;i<=b;i++)if((t+=dots(i))>PDF_PRINT_MAX)return i-1;return b};let from=0,to=n-1;const most=fits(0,n-1);
+ if(n>50||most<n-1){const v=await modal('Stampa',`<p>Il documento ha ${pdfPagesSay(n)}. Quali pagine vuoi stampare?${most<n-1?` Al massimo ${most+1} pagine come queste per volta: il resto si stampa dopo.`:''}</p>`,[{id:'from',label:'Dalla pagina',type:'number',value:1,min:1,max:n},{id:'to',label:'Alla pagina',type:'number',value:most+1,min:1,max:n}],'Prepara la stampa',{validate:v=>{const a=Math.round(dlgNum(v.from))-1,b=Math.round(dlgNum(v.to))-1;return b<a?{msg:'L’ultima pagina deve venire dopo la prima.',field:'to'}:fits(a,b)<b?{msg:`Troppe pagine per una stampa: al massimo fino alla pagina ${fits(a,b)+1}.`,field:'to'}:null}});if(!v)return;from=Math.round(dlgNum(v.from))-1;to=Math.round(dlgNum(v.to))-1}
+ const all=to-from+1,stop=new AbortController(),box=$('pdfPrint'),css=$('pdfPrintCss'),urls=[],sizes=new Map(),bad=[];let close=null,done=false;
  const shut=()=>{for(const u of urls)URL.revokeObjectURL(u);box.replaceChildren();css.textContent=''};shut();
  modal('Preparo la stampa',`<p id="pdfPrintSay">Pagina 1 di ${all}</p><progress id="pdfPrintBar" max="${all}" value="0" aria-label="Pagine pronte"></progress>`,[],'Annulla',{noCancel:true,onOpen:(p,f)=>{close=f}}).then(v=>{if(!done)stop.abort()});
  announce(`Preparo la stampa di ${pdfPagesSay(all)}. Esc per annullare`);
- try{for(let i=from;i<=to&&!stop.signal.aborted;i++){const pt=pdfViewport(doc.pages[i],1,false,Pv.turn),v=pdfViewport(doc.pages[i],k,true,Pv.turn),c=pdfCanvas(Math.max(1,Math.ceil(v.w)),Math.max(1,Math.ceil(v.h)),k),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
-   try{await pdfRender(doc,i,x,{scale:k,turn:Pv.turn,signal:stop.signal})}catch(e){if(stop.signal.aborted)break;if(!e.code)console.warn(e)}
-   const blob=await new Promise(r=>c.toBlob(r));c.width=c.height=0;if(stop.signal.aborted||!blob)break;const u=URL.createObjectURL(blob);urls.push(u);
-   const key=`${+pt.w.toFixed(2)}pt ${+pt.h.toFixed(2)}pt`;if(!sizes.has(key))sizes.set(key,'pdfp'+sizes.size);const d=document.createElement('div'),img=new Image();d.className='pdf-pp';d.style.cssText=`page:${sizes.get(key)};width:${key.split(' ')[0]};height:${key.split(' ')[1]}`;img.alt='';img.src=u;d.append(img);box.append(d);
+ try{for(let i=from;i<=to&&!stop.signal.aborted;i++){const pt=pdfViewport(doc.pages[i],1,false,0),v=pdfViewport(doc.pages[i],k,true,0),c=pdfCanvas(Math.max(1,Math.ceil(v.w)),Math.max(1,Math.ceil(v.h)),k),x=c.getContext('2d');
+   // Senza tela (memoria finita) il foglio resta bianco e lo si dice; le altre pagine si stampano.
+   if(x){x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height)}
+   try{if(!x)throw pdfError('tela-mancante','Il browser non ha dato lo spazio per disegnare');await pdfRender(doc,i,x,{scale:k,turn:0,signal:stop.signal})}catch(e){if(stop.signal.aborted)break;if(!e.code)console.warn(e);bad.push(i+1)}
+   const blob=x?await new Promise(r=>c.toBlob(r)):new Blob([],{type:'image/png'});c.width=c.height=0;if(stop.signal.aborted||!blob)break;const u=URL.createObjectURL(blob);urls.push(u);
+   const key=`${+pt.w.toFixed(2)}pt ${+pt.h.toFixed(2)}pt`;if(!sizes.has(key))sizes.set(key,'pdfp'+sizes.size);const d=document.createElement('div'),img=new Image();d.className='pdf-pp';d.style.cssText=`page:${sizes.get(key)};width:${key.split(' ')[0]};height:${key.split(' ')[1]}`;img.alt='';img.decoding='async';img.src=u;d.append(img);box.append(d);await new Promise(r=>{if(img.complete)r();else img.onload=img.onerror=r});
    const j=i-from+1;if($('pdfPrintBar')){$('pdfPrintBar').value=j;$('pdfPrintSay').textContent=`Pagina ${Math.min(j+1,all)} di ${all}`}await pdfYield()}
   if(stop.signal.aborted){shut();announce('Stampa annullata');return}
-  css.textContent=[...sizes].map(([s,n])=>`@page ${n}{size:${s};margin:0}`).join('');await Promise.all([...box.querySelectorAll('img')].map(m=>m.decode().catch(()=>{})));done=true;close?.('fatto');window.print()}
+  css.textContent=[...sizes].map(([s,n])=>`@page ${n}{size:${s};margin:0}`).join('');done=true;close?.('fatto');
+  if(bad.length){const say=`${bad.length>1?'Le pagine':'La pagina'} ${pdfRanges(bad)} non si ${bad.length>1?'possono':'può'} disegnare: in stampa ${bad.length>1?'escono bianche':'esce bianca'}`;toast(say);announce(say)}window.print()}
  catch(e){shut();if(!e.code)console.error(e);toast('La stampa non è riuscita')}}
 addEventListener('afterprint',()=>{if(!$('pdfPrint').childElementCount)return;for(const m of $('pdfPrint').querySelectorAll('img'))URL.revokeObjectURL(m.src);$('pdfPrint').replaceChildren();$('pdfPrintCss').textContent=''});
 // Chiude il documento e lo toglie dalla bozza: su un computer condiviso non resta niente.
