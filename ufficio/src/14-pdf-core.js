@@ -72,6 +72,12 @@ function pdfText(s){const b=s?.bytes;if(!b)return '';
  if(b[0]===0xEF&&b[1]===0xBB&&b[2]===0xBF)return new TextDecoder().decode(b);
  let t='';for(const c of b)t+=c>=24&&c<32?PDF_DOC_LO[c-24]:c>=128&&c<=160?PDF_DOC_HI[c-128]:String.fromCharCode(c);return t}
 
+// Via i caratteri che non si vedono e cambiano ciò che si legge o si incolla: controlli, versi di scrittura forzati, spazi di larghezza zero, etichette invisibili.
+const pdfTame=s=>s.replace(/\r\n?|[\u2028\u2029]/g,'\n').replace(/[^\P{Cc}\n]+/gu,' ').replace(/[\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu,''),pdfClean=s=>pdfTame(s).replace(/\s+/g,' ').trim();
+// Il testo di una stringa del PDF, al massimo n caratteri: si taglia prima di decodificare, perché la stessa stringa enorme può essere richiamata migliaia di volte.
+const PDF_SAID=new WeakMap();
+function pdfSay(v,n){const c=PDF_SAID.get(v);if(c?.n>=n)return c.n===n?c.text:c.text.slice(0,n);const text=pdfTame(pdfText(v.bytes.length>2*n+4?new PdfStr(v.bytes.subarray(0,2*n+4)):v)).slice(0,n);PDF_SAID.set(v,{n,text});return text}
+
 // Documento. get segue i riferimenti, stream apre un flusso, pages elenca le pagine con i valori ereditati già risolti.
 // La xref si verifica mentre si usa: se a una posizione non c'è l'oggetto promesso, si ricostruisce una volta scorrendo il file.
 const PDF_INHERIT=['Resources','MediaBox','CropBox','Rotate'];
@@ -81,16 +87,20 @@ function pdfFindLast(b,word){const c=word.charCodeAt(0),n=word.length;for(let i=
 // Un avviso. quiet: riguarda il file e di solito non cambia ciò che si vede, quindi non va messo davanti a chi legge.
 const pdfNote=(code,detail,page)=>({code,detail,page,quiet:/^(file-riparato|flusso-troncato|font-sostituito|sovrastampa|filtro-sconosciuto|mappa-del-testo-illeggibile)$/.test(code)});
 // setTimeout aspetterebbe almeno 4 ms ogni volta; un messaggio no.
-const pdfYield=()=>globalThis.scheduler?.yield?scheduler.yield():typeof MessageChannel==='function'?new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();r()};c.port2.postMessage(0)}):new Promise(r=>setTimeout(r,0));
+// scheduler.yield riprenderebbe prima di tutto il resto, lasciando indietro i timer e i quadri dello schermo: si passa dalla fila normale.
+const pdfYield=()=>globalThis.scheduler?.postTask?scheduler.postTask(()=>{},{priority:'user-visible'}):typeof MessageChannel==='function'?new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();r()};c.port2.postMessage(0)}):new Promise(r=>setTimeout(r,0));
 class PdfDoc{
- constructor(bytes,limits){this.bytes=bytes;this.limits={...PDF_LIMITS,...limits};this.warnings=[];this.said=new Set();this.page=null;this.xref=new Map();this.cache=new Map();this.ready=new Map();this.packs=new Map();this.trailer=new PdfDict();this.crypt=null;this.encrypted=false;this.canEdit=true;this.repaired=false;this.pages=[];this.used=0;this.read=0;this.near={__proto__:null};this.ears=new Set();this.tally=new Map();this.busy=new Set();
+ constructor(bytes,limits){this.bytes=bytes;this.limits={...PDF_LIMITS,...limits};this.warnings=[];this.said=new Set();this.page=null;this.xref=new Map();this.cache=new Map();this.ready=new Map();this.packs=new Map();this.trailer=new PdfDict();this.crypt=null;this.encrypted=false;this.may={print:true,copy:true,edit:true};this.drawing=this.closed=false;this.line=[];this.repaired=false;this.pages=[];this.used=0;this.read=0;this.near={__proto__:null};this.ears=new Set();this.tally=new Map();this.busy=new Set();
   // Le posizioni contano dall'intestazione, che può non essere all'inizio del file.
   const h=pdfFind(bytes,'%PDF-',0,Math.min(bytes.length,4096));this.headed=h>=0;this.data=h>0?bytes.subarray(h):bytes;
   // Quanto si può rileggere del file: oggetti che si accavallano lo farebbero scorrere all'infinito. made: gli elementi letti in tutto.
   this.most=Math.min(20*this.data.length+1e6,2*this.data.length+3e8);this.made=0;this.signal=null;this.beat=12;this.turn=performance.now()}
  // Cede il passo al browser se è passato abbastanza tempo; restituisce una promessa solo in quel caso. signal vale solo mentre si apre: un disegno annullato non deve rovinare ciò che resta in memoria.
- pause(){if(this.signal?.aborted)throw pdfError('interrotto','Lettura interrotta');return performance.now()-this.turn<this.beat?undefined:this.rest()}
- async rest(){await pdfYield();this.turn=performance.now();if(this.signal?.aborted)throw pdfError('interrotto','Lettura interrotta')}
+ pause(){if(this.signal?.aborted||this.closed)throw pdfError('interrotto','Lettura interrotta');return performance.now()-this.turn<this.beat?undefined:this.rest()}
+ async rest(){await pdfYield();this.turn=performance.now();if(this.signal?.aborted||this.closed)throw pdfError('interrotto','Lettura interrotta')}
+ // Chiude il documento: ferma chi lavora, manda via chi aspetta e libera la memoria. Un lavoro in corso la libera quando si accorge della chiusura.
+ close(){this.closed=true;for(const e of this.line.splice(0))e.no(pdfError('interrotto','Documento chiuso'));if(!this.drawing)this.wipe()}
+ wipe(){for(const k of ['cache','ready','packs','pictures','kept','inked','xref'])this[k]?.clear();this.fonts=this.inlines=this.functions=this.mixed=this.lines=this.layers=undefined;this.keeping=0;this.pages=[];this.bytes=this.data=new Uint8Array(0)}
  quota(){return {...this.limits,room:this.limits.total-this.used}}
  // Ogni pagina ha al massimo 200 avvisi; l'ultimo dice che ce ne sono altri.
  warn(code,detail=''){detail=String(detail??'').replace(/[\x00-\x1f\x7f-\x9f]/g,'').slice(0,80);const what=code+'|'+detail;for(const e of this.ears){const k=e.seen??=new Set();if(e.length<200&&!k.has(what)){k.add(what);e.push([code,detail])}}const key=what+'|'+this.page,n=this.tally.get(this.page)||0;if(this.said.has(key)||n>200)return;this.said.add(key);this.tally.set(this.page,n+1);this.warnings.push(n<200?pdfNote(code,detail,this.page):pdfNote('troppi-avvisi','',this.page))}
@@ -197,8 +207,9 @@ class PdfDoc{
   await walk(await this.key(root,'Pages')&&root.get('Pages'),{},0);return out}
  async pageOf(ref,dict,v){const media=await this.box(v.MediaBox)||[0,0,612,792],crop=await this.box(v.CropBox);let box=media;
   if(crop){const c=[Math.max(media[0],crop[0]),Math.max(media[1],crop[1]),Math.min(media[2],crop[2]),Math.min(media[3],crop[3])];if(c[2]-c[0]>.01&&c[3]-c[1]>.01)box=c}
-  const rot=await this.get(v.Rotate),res=await this.get(v.Resources);return {ref,dict,box,limit:this.limits.canvas,unit:await this.get(dict.get('UserUnit')),rotate:typeof rot==='number'&&rot%90===0?(rot%360+360)%360:0,resources:res instanceof PdfDict?res:new PdfDict()}}
- async box(x){const a=await this.list(x);if(a.length<4||!a.slice(0,4).every(n=>typeof n==='number'))return null;const b=[Math.min(a[0],a[2]),Math.min(a[1],a[3]),Math.max(a[0],a[2]),Math.max(a[1],a[3])];return b[2]-b[0]>.01&&b[3]-b[1]>.01?b:null}
+  const rot=await this.get(v.Rotate),res=await this.get(v.Resources);// Oltre i 70 metri una misura è un errore: la pagina si vede intera ma più piccola, se no le altre non si raggiungerebbero.
+  let unit=await this.get(dict.get('UserUnit'));if(!(unit>0&&unit<1e4))unit=1;unit=Math.min(unit,2e5/Math.max(box[2]-box[0],box[3]-box[1]));return {ref,dict,box,limit:this.limits.canvas,unit,rotate:typeof rot==='number'&&rot%90===0?(rot%360+360)%360:0,resources:res instanceof PdfDict?res:new PdfDict()}}
+ async box(x){const a=await this.list(x);if(a.length<4||!a.slice(0,4).every(Number.isFinite))return null;const b=[Math.min(a[0],a[2]),Math.min(a[1],a[3]),Math.max(a[0],a[2]),Math.max(a[1],a[3])];return b[2]-b[0]>.01&&b[3]-b[1]>.01&&b.every(n=>Math.abs(n)<1e7)?b:null}
  // Pagine trovate senza l'albero. Ciò che ogni nodo eredita si ricorda: catene lunghe di Parent costerebbero il quadrato.
  async loosePages(){const out=[],memo=new Map(),from=async d=>{const l=[];let v={};for(let p=d;p instanceof PdfDict&&l.length<100&&!l.includes(p);p=await this.key(p,'Parent')){if(memo.has(p)){v=memo.get(p);break}l.push(p)}while(l.length){const p=l.pop();v={...v};for(const k of PDF_INHERIT)if(p.has(k))v[k]=p.get(k);memo.set(p,v)}return v};
   for(const n of [...this.xref.keys()].sort((a,b)=>a-b)){if(this.read>this.most)break;const w=this.pause();if(w)await w;const d=await this.object(n);if(d instanceof PdfDict&&pdfIsName(d.get('Type'),'Page'))out.push(await this.pageOf(new PdfRef(n,0),d,await from(d)))}return out}
@@ -267,7 +278,7 @@ PdfDoc.prototype.setup=async function(){const ref=this.trailer.get('Encrypt'),e=
  const pw=this.password||'',one=f=>{const l=Array.from(pw,f);return l.some(v=>v>255)?[]:[Uint8Array.from(l)]},forms=R>=5?[new TextEncoder().encode(pw.normalize('NFKC')).slice(0,127)]:[...one(c=>{const k=PDF_DOC_HI.indexOf(c),l=PDF_DOC_LO.indexOf(c);return k>=0?128+k:l>=0?24+l:c.charCodeAt(0)}),...one(c=>c.charCodeAt(0)),new TextEncoder().encode(pw)],none=new Uint8Array(0);let key=null,full=false;
  for(const p of forms){key=R>=5?await fresh(p,U,none,UE):user(p);if(key)break}
  for(const p of forms){const k=R>=5?await fresh(p,O,U.slice(0,48),OE):owner(p);if(k){key=k;full=true;break}}
- if(!key)throw pdfError('password',pw?'La password non è giusta':'Il PDF chiede una password');
+ this.password='';if(!key)throw pw?pdfError('password-sbagliata','La password non è giusta'):pdfError('password','Il PDF chiede una password');
  // Dalla revisione 5 i permessi sono ripetuti in forma cifrata: se non coincidono valgono quelli.
  let may=P;if(R>=5&&val.Perms?.bytes?.length>=16){const q=await pdfAes(key,new Uint8Array(16),val.Perms.bytes.slice(0,16));if(pdfLatin(q,9,12)==='adb')may=q[0]|q[1]<<8|q[2]<<16|q[3]<<24}
- this.encrypted=true;this.canEdit=full||!!(may&8);this.crypt=new PdfCrypt(this,key,{stmF,strF,methods,meta,skip:ref instanceof PdfRef?ref.num:-1});this.cache.clear();this.ready=new Map();this.packs.clear()};
+ this.encrypted=true;this.may={print:full||!!(may&4),copy:full||!!(may&16),edit:full||!!(may&8)};this.crypt=new PdfCrypt(this,key,{stmF,strF,methods,meta,skip:ref instanceof PdfRef?ref.num:-1});this.cache.clear();this.ready=new Map();this.packs.clear()};

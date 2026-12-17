@@ -23,14 +23,15 @@ export async function rejects(p, code) { try { await p; } catch (e) { if (e.code
 
 // Esegue le prove raccolte; una prova fallita dà codice di uscita 1.
 export async function run(title) {
-  let fail = 0;
-  for (const [name, fn] of queue) {
+  // SOLO=parte-del-nome esegue solo le prove che lo contengono.
+  let fail = 0; const list = process.env.SOLO ? queue.filter(([name]) => name.includes(process.env.SOLO)) : queue;
+  for (const [name, fn] of list) {
     let timer;
     try { await Promise.race([(async () => fn())(), new Promise((_, no) => { timer = setTimeout(() => no(Error('tempo scaduto')), 20000); })]); }
     catch (e) { fail++; console.log(`NO  ${name}: ${e.message}${process.env.TRACCIA ? '\n' + e.stack : ''}`); }
     clearTimeout(timer);
   }
-  console.log(`${title}: ${queue.length - fail} prove riuscite su ${queue.length}`);
+  console.log(`${title}: ${list.length - fail} prove riuscite su ${list.length}`);
   process.exit(fail ? 1 : 0);
 }
 
@@ -47,7 +48,7 @@ export function makePdf(objs, { trailer = '/Root 1 0 R', head = '%PDF-1.7\n%\xe2
     else { const s = typeof o.s === 'string' ? Buffer.from(o.s, 'latin1') : Buffer.from(o.s); add(`<<${o.d || ''}/Length ${s.length}>>\nstream\n`); add(s); add('\nendstream'); }
     add('\nendobj\n');
   }
-  const start = pos, nums = Object.keys(at).map(Number).sort((a, b) => a - b), size = Math.max(...nums) + 1;
+  const start = pos, nums = Object.keys(at).map(Number).sort((a, b) => a - b), size = nums.at(-1) + 1;
   let x = 'xref\n' + (prev ? '' : '0 1\n0000000000 65535 f \n');
   for (const n of nums) x += `${n} 1\n${String(at[n]).padStart(10, '0')} 00000 n \n`;
   const last = prev ? /startxref\s+(\d+)\s+%%EOF\s*$/.exec(latin(prev))[1] : null;

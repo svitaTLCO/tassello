@@ -54,7 +54,9 @@ for (const k of casi) {
     const seen = new Map(), draw = async n => { const pg = doc.pages[n - 1], v = M.pdfViewport(pg, 1), c = makeCanvas(Math.ceil(v.w), Math.ceil(v.h)).ctx; c.r = await M.pdfRender(doc, pg, c, { makePath, makeCanvas }); c.h = v.h; return c; };
     // I JPEG li apre il browser: qui si controlla solo che ci arrivino. I colori si guardano nella pagina di prova.
     const jpeg = /^jpeg/.test(k.file); globalThis.createImageBitmap = async () => ({ width: 2, height: 2, at: () => [1, 2, 3, 1], close() {} });
+    const read = async n => { const strip = l => l.map(({ steps, mcid, form, lang, bold, ...t }) => t), a = (await M.pdfPageText(doc, n - 1)).texts, b = seen.get(n).r.texts; eq(strip(a), strip(b)); for (const t of a) if (t.steps) { eq(t.steps.length, 2 * t.text.length); const e = Math.max(...t.steps); ok(Math.abs(e - t.width) < .1, `larghezza ${t.width}, ultima lettera ${e}`); } };
     for (const n of new Set([1, ...(want.pixel || []).map(p => p.pagina)])) seen.set(n, await draw(n));
+    for (const n of seen.keys()) await read(n);
     if (!jpeg && k.tappa === 1) for (const p of want.pixel || []) { const c = seen.get(p.pagina), got = rgb(c.pixel(p.x, c.h - p.y)); ok(got.every((v, i) => Math.abs(v - p.colore[i]) <= Math.max(tolleranza, 3)), `punto ${p.x},${p.y} di pagina ${p.pagina}: atteso ${p.colore}, ottenuto ${got} [${doc.warnings.map(w => w.code)}]`); }
     if (want.testo) eq(seen.get(1).r.texts.map(t => t.text).join(''), want.testo);
     const all = doc.warnings.map(w => w.code), lost = all.filter(c => !NOTE.test(c)); if (DICE[k.file]) eq([...new Set(all)], DICE[k.file].split(',')); else if (k.tappa === 1) eq([want.avviso, lost], [false, []]);

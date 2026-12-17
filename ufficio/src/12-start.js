@@ -3,7 +3,7 @@ async function start(){applyPrefs();try{document.execCommand('defaultParagraphSe
  try{db=await dbOpen();await pageRestore();await restoreDraft();setPaper(state.paper);setZoom(state.zoom);applyDocStyle();
   for(const draw of [renderBar,applyTiles,renderSheetTabs,updateWordStats,updateTitle])draw();
   if(isCalc()){renderGrid();renderCharts();updateExcelStats()}
-  status('Pronto · i dati restano sul dispositivo')}
+  status('Pronto · i dati restano sul dispositivo');pdfRestore()}
  catch(e){console.error('Avvio non riuscito',e);toast('Avvio non riuscito: '+e.message)}}
 // Dal sito ufficiale, e non dal file aperto con un doppio clic, il programma si può installare come app
 // che funziona anche senza rete e si aggiorna dal sito.

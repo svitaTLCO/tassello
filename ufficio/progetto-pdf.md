@@ -1,6 +1,6 @@
 # Progetto: app PDF in Tassello Ufficio, con un motore nostro
 
-Stato: **proposta da approvare**. 16 dicembre 2026. Nessun codice scritto finora.
+Stato: tappa 1 finita il 17 dicembre 2026 ([esito](esito-pdf-tappa1.md)). Tappa 2 pianificata ([piano](piano-pdf-tappa2.md)). Dove il progetto e i documenti più recenti differiscono, valgono questi ultimi: il motore comprende ora JPEG 2000 e le mappe asiatiche, pesa di più, e le prove girano solo in locale.
 
 ## Scopo
 
@@ -78,7 +78,7 @@ I sorgenti vanno in `ufficio/src/`, uno per compito, e la build li unisce come o
 | `14h-pdf-view.js` | Interfaccia e comandi | 45 |
 | | **Totale** | **290** |
 
-Ufficio passerebbe da 1,38 a circa 1,67 MB. **Tetto: 1,75 MB.** Se si supera, ci si ferma e si decide che cosa togliere.
+Ufficio passerebbe da 1,38 a circa 1,67 MB. **Tetto: 1,85 MB** (era 1,75; alzato dall'utente il 17 dicembre 2026). Se si supera, ci si ferma e si decide che cosa togliere.
 
 I file da `14` a `14g` non toccano l'interfaccia. Così quasi tutto si prova con node, come `ufficio/prove/misure.mjs`.
 

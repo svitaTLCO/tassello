@@ -3,23 +3,47 @@ const inEditor=()=>{const sel=getSelection();return sel.rangeCount>0&&$('wordEdi
 const qs=cmd=>{if(!inEditor())return false;try{return document.queryCommandState(cmd)}catch(e){return false}};
 const blockTag=()=>{if(!inEditor())return '';try{return String(document.queryCommandValue('formatBlock')||'').toLowerCase()}catch(e){return ''}};
 const cs=key=>!!cell(state.sel.r,state.sel.c)?.s?.[key];
-// Le tre app: Testo ('word', lettera w), Calcolo ('excel', x) e Impagina ('impagina', p). Ogni comando dichiara in modes le lettere delle app in cui vale.
-const isWord=()=>state.mode==='word',isCalc=()=>state.mode==='excel',isPage=()=>state.mode==='impagina';
-const MODE_KEY={word:'w',excel:'x',impagina:'p'},APP_NAME={word:'Testo',excel:'Calcolo',impagina:'Impagina'};
+// Le quattro app: Testo ('word', lettera w), Calcolo ('excel', x), Impagina ('impagina', p) e PDF ('pdf', d). Ogni comando dichiara in modes le lettere delle app in cui vale.
+const isWord=()=>state.mode==='word',isCalc=()=>state.mode==='excel',isPage=()=>state.mode==='impagina',isPdf=()=>state.mode==='pdf';
+const MODE_KEY={word:'w',excel:'x',impagina:'p',pdf:'d'},APP_NAME={word:'Testo',excel:'Calcolo',impagina:'Impagina',pdf:'PDF'};
 const modeKey=()=>MODE_KEY[state.mode],appName=()=>APP_NAME[state.mode];
 const C={};
 function def(modes,cat,list){for(const [id,label,icon,keys,extra] of list)C[id]={id,label,icon,keys:keys||'',modes,cat,...(extra||{})}}
 def('wx','File',[
  ['save','Salva file (DOCX o XLSX)','save','Ctrl+S',{g:1,short:'Salva'}],
  ['backup','Salva progetto completo (JSON)','backup','',{short:'Progetto JSON'}]]);
-def('wxp','File',[
+def('wxpd','File',[
  ['open','Apri file','open','Ctrl+O',{g:1,short:'Apri'}],
- ['new','Nuovo file','new','Ctrl+Alt+N',{g:1,short:'Nuovo'}],
- ['print','Stampa o salva come PDF','print','Ctrl+P',{g:1,short:'Stampa / PDF'}],
  ['filePanel','Apri il menu File','file','',{}]]);
+def('wxp','File',[
+ ['new','Nuovo file','new','Ctrl+Alt+N',{g:1,short:'Nuovo'}]]);
+def('wxpd','File',[['print','Stampa o salva come PDF','print','Ctrl+P',{g:1,short:'Stampa / PDF'}]]);
+def('d','File',[['pdCopy','Scarica una copia del PDF','export','Ctrl+S',{g:1,short:'Scarica copia'}],['pdClose','Chiudi il PDF e toglilo dalla bozza','close','',{short:'Chiudi'}]]);
+def('d','Pagine',[
+ ['pdGoto','Vai alla pagina','goto','Ctrl+G',{short:'Vai alla pagina'}],
+ ['pdNext','Pagina successiva','down','Alt+PgGiù',{short:'Pagina dopo'}],
+ ['pdPrev','Pagina precedente','up','Alt+PgSu',{short:'Pagina prima'}],
+ ['pdFirst','Prima pagina','first','',{short:'Prima pagina'}],
+ ['pdLast','Ultima pagina','last','',{short:'Ultima pagina'}],
+ ['pdNextHeading','Vai al titolo successivo','down','Alt+Maiusc+PgGiù',{short:'Titolo dopo'}],
+ ['pdPrevHeading','Vai al titolo precedente','up','Alt+Maiusc+PgSu',{short:'Titolo prima'}],
+ ['pdDescribe','Descrivi la pagina','speak','Alt+Maiusc+I',{short:'Descrivi pagina'}],
+ ['pdOverview','Panoramica del documento: pagine, titoli, avvisi','speak','Alt+Maiusc+D',{short:'Panoramica'}],
+ ['pdBack','Torna al punto di prima, dopo un collegamento','back','Alt+←',{short:'Torna indietro'}],
+ ['pdSide','Mostra o togli segnalibri e miniature','nav','',{short:'Segnalibri e miniature',quiet:1,toggle:()=>paneSt('pdSidePane')!=='off'}],
+ ['pdFitWidth','Adatta alla larghezza','autofit','',{short:'Larghezza'}],
+ ['pdFitPage','Pagina intera nella vista','zoomFit','',{short:'Pagina intera'}],
+ ['pdInfo','Proprietà del documento','info','',{short:'Proprietà'}],
+ ['pdWarnings','Avvisi del documento','info','',{short:'Avvisi'}],
+ ['pdCursor','Cursore nel testo, per scegliere da tastiera','textfield','F7',{short:'Cursore nel testo',quiet:1,toggle:()=>!!Pv.caret}],
+ ['pdSelAll','Seleziona tutto il testo','highlight','Ctrl+A',{short:'Seleziona tutto'}],
+ ['pdCopyPage','Copia il testo della pagina','copy','',{short:'Copia la pagina'}],
+ ['pdCopyPar','Copia il paragrafo','copy','',{short:'Copia il paragrafo'}],
+ ['pdTurnRight','Ruota la vista a destra','rotR','',{short:'Ruota a destra'}],
+ ['pdTurnLeft','Ruota la vista a sinistra','rotL','',{short:'Ruota a sinistra'}]]);
 def('w','File',[['exportHtml','Esporta come pagina HTML','export','',{short:'Esporta HTML'}]]);
 def('x','File',[['exportCSV','Esporta il foglio in CSV','export','',{short:'Esporta CSV'}],['importCSV','Importa un file CSV','import','',{short:'Importa CSV'}]]);
-def('wxp','Generale',[
+def('wxpd','Generale',[
  ['palette','Cerca comando','search','Alt+Q',{g:1,short:'Cerca comando'}],
  ['shortcuts','Scorciatoie da tastiera','keyboard','Ctrl+/',{g:1,short:'Scorciatoie'}],
  ['help','Informazioni e limiti','info','',{short:'Informazioni'}],
@@ -28,22 +52,26 @@ def('wxp','Generale',[
  ['switchWord','Passa a Testo','t:T','Ctrl+Alt+W',{g:1}],
  ['switchExcel','Passa a Calcolo','t:C','Ctrl+Alt+X',{g:1}],
  ['switchPage','Passa a Impagina','t:I','Ctrl+Alt+I',{g:1}],
- ['undo','Annulla','undo','Ctrl+Z',{short:'Annulla'}],
- ['redo','Ripeti','redo','Ctrl+Y / Ctrl+Maiusc+Z',{short:'Ripeti'}],
- ['zoomUp','Aumenta zoom','zoomIn','',{short:'Zoom avanti'}],
- ['zoomDown','Riduci zoom','zoomOut','',{short:'Zoom indietro'}],
- ['zoomReset','Zoom al 100%','t:1:1','',{short:'100%'}],
+ ['switchPdf','Passa a PDF','t:P','Ctrl+Alt+P',{g:1}],
  ['themeDark','Tema scuro','moon','',{short:'Tema scuro',toggle:()=>prefs.theme==='dark'}],
  ['contrast','Contrasto elevato','contrast','',{short:'Contrasto elevato',toggle:()=>prefs.contrast}]]);
+def('wxpd','Generale',[
+ ['zoomUp','Aumenta zoom','zoomIn','',{short:'Zoom avanti'}],
+ ['zoomDown','Riduci zoom','zoomOut','',{short:'Zoom indietro'}],
+ ['zoomReset','Zoom al 100%','t:1:1','',{short:'100%'}]]);
+def('wxp','Generale',[
+ ['undo','Annulla','undo','Ctrl+Z',{short:'Annulla'}],
+ ['redo','Ripeti','redo','Ctrl+Y / Ctrl+Maiusc+Z',{short:'Ripeti'}]]);
+def('wxd','Generale',[
+ ['find','Trova','search','Ctrl+F',{g:1,short:'Trova'}],
+ ['findNext','Trova successivo','down','F3',{g:1}],
+ ['findPrev','Trova precedente','up','Maiusc+F3',{g:1,kx:''}]]);
 def('wx','Generale',[
  ['readStatus','Leggi posizione e formattazione','speak','Alt+Maiusc+I',{g:1,short:'Leggi stato'}],
  ['cut','Taglia','cut','Ctrl+X',{native:1}],
  ['copy','Copia','copy','Ctrl+C',{native:1}],
  ['paste','Incolla','paste','Ctrl+V',{native:1,short:'Incolla'}],
- ['find','Trova','search','Ctrl+F',{g:1,short:'Trova'}],
- ['replace','Sostituisci','replace','Ctrl+H',{g:1,short:'Sostituisci'}],
- ['findNext','Trova successivo','down','F3',{g:1}],
- ['findPrev','Trova precedente','up','Maiusc+F3',{g:1,kx:''}]]);
+ ['replace','Sostituisci','replace','Ctrl+H',{g:1,short:'Sostituisci'}]]);
 def('wx','Formato carattere',[
  ['bold','Grassetto','t:<b>G</b>','Ctrl+B',{toggle:()=>isWord()?qs('bold'):isCalc()&&cs('bold')}],
  ['italic','Corsivo','t:<i>C</i>','Ctrl+I',{toggle:()=>isWord()?qs('italic'):isCalc()&&cs('italic')}],
@@ -458,14 +486,17 @@ def('p','Tasselli',[
  ['showPgProps','Mostra o togli il riquadro Proprietà','gear','',{short:'Proprietà',quiet:1,toggle:()=>paneSt('pgPropsPane')!=='off'}]]);
 const KEYNAME={Invio:'enter',Spazio:' ',Canc:'delete',Esc:'escape',PgSu:'pageup',PgGiù:'pagedown',Home:'home',Fine:'end','←':'arrowleft','→':'arrowright','↑':'arrowup','↓':'arrowdown',Tab:'tab'};
 const keyCache=new Map();
+// Sul Mac il tasto Cmd vale come Ctrl, e si scrive così. Con Alt valgono tutti e due: Ctrl+Alt è il tasto di VoiceOver.
+const MAC=/^(Mac|iP)/.test(navigator.platform||''),macKeys=s=>MAC?s.replace(/Ctrl\+(?!Alt)/g,'Cmd+'):s,macAria=s=>MAC?s.split(' ').map(k=>/^Control\+Alt/.test(k)?k+' '+k.replace('Control','Meta'):k.replace('Control','Meta')).join(' '):s;
 function parseKey(s){let key,mods;if(s.endsWith('++')){key='+';mods=s.slice(0,-2).split('+')}else{const p=s.split('+');key=p.pop();mods=p}return{ctrl:mods.includes('Ctrl'),alt:mods.includes('Alt'),shift:mods.includes('Maiusc'),key:(KEYNAME[key]||key).toLowerCase()}}
 const keysOf=c=>state.mode==='excel'&&c.kx!==undefined?c.kx:c.keys;
 function parsedKeys(spec){if(!keyCache.has(spec))keyCache.set(spec,spec?spec.split(' / ').map(parseKey):[]);return keyCache.get(spec)}
 function keyMatch(e,k){if((e.ctrlKey||e.metaKey)!==k.ctrl||e.altKey!==k.alt)return false;const sym=k.key.length===1&&!/[a-z0-9 ]/.test(k.key);if(!sym&&e.shiftKey!==k.shift)return false;const ek=e.key.toLowerCase();if(ek===k.key)return true;if(k.key==='+'&&(e.code==='NumpadAdd'||(e.shiftKey&&(ek==='='||e.code==='Equal'))))return true;if(k.key==='-'&&e.code==='NumpadSubtract')return true;if(/^[a-z0-9]$/.test(k.key)&&(!(e.ctrlKey&&e.altKey)||/\d/.test(k.key)))return e.code===(/\d/.test(k.key)?'Digit':'Key')+k.key.toUpperCase();return false}
-function ariaKeys(spec){const M={Ctrl:'Control',Maiusc:'Shift',Alt:'Alt',Invio:'Enter',Spazio:'Space',Canc:'Delete',PgSu:'PageUp',PgGiù:'PageDown','←':'ArrowLeft','→':'ArrowRight','↑':'ArrowUp','↓':'ArrowDown',Esc:'Escape'};return spec.split(' / ').map(s=>(s.endsWith('++')?[...s.slice(0,-2).split('+'),'Plus']:s.split('+')).map(p=>M[p]||p).join('+')).join(' ')}
-const kbdHtml=spec=>spec.split(' / ').map(s=>(s.endsWith('++')?[...s.slice(0,-2).split('+'),'+']:s.split('+')).map(p=>`<kbd>${esc(p)}</kbd>`).join('+')).join(' o ');
+function ariaKeys(spec){return macAria(ariaKeysOf(spec))}
+function ariaKeysOf(spec){const M={Ctrl:'Control',Maiusc:'Shift',Alt:'Alt',Invio:'Enter',Spazio:'Space',Canc:'Delete',PgSu:'PageUp',PgGiù:'PageDown','←':'ArrowLeft','→':'ArrowRight','↑':'ArrowUp','↓':'ArrowDown',Esc:'Escape'};return spec.split(' / ').map(s=>(s.endsWith('++')?[...s.slice(0,-2).split('+'),'Plus']:s.split('+')).map(p=>M[p]||p).join('+')).join(' ')}
+const kbdHtml=spec=>macKeys(spec).split(' / ').map(s=>(s.endsWith('++')?[...s.slice(0,-2).split('+'),'+']:s.split('+')).map(p=>`<kbd>${esc(p)}</kbd>`).join('+')).join(' o ');
 const available=c=>c.modes.includes(modeKey());
 function focusContext(){const a=document.activeElement;if(!a||a===document.body)return 'other';if(a.closest('#wordEditor'))return 'editor';if(a.id==='pgStage'||a.id==='pgFrames')return 'page';if(a.id==='pgPages')return 'pages';if(a===$('gridScroll'))return 'grid';if(a===$('gridInput'))return 'cell';if(a.matches('input:not([type=button]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),textarea,select,[contenteditable="true"]'))return 'input';return 'other'}
 function findShortcut(e,ctx){let fallback=null;for(const c of Object.values(C)){const spec=keysOf(c);if(!spec||c.native||!available(c))continue;if(c.ctx&&c.ctx!==ctx)continue;if((ctx==='input'||ctx==='cell')&&!c.g)continue;if(parsedKeys(spec).some(k=>keyMatch(e,k))){if(c.ctx===ctx)return c;fallback??=c}}return fallback}
 const safe=fn=>{try{return fn()}catch(e){return false}};
-async function runCommand(id){const c=C[id];if(!c)return;if(isWord()&&document.activeElement===$('wordEditor')&&inEditor())wordSelectionSave();if(reading&&isWord()&&!READ_OK.has(id)){toast('«'+c.label+'» non è disponibile in modalità lettura: premi Esc per tornare alla modifica');return}if(formMode&&isWord()&&!READ_OK.has(id)&&!['formFill','ccEdit','controlsMenu','save','print','exportHtml'].includes(id)){toast('«'+c.label+'» non è disponibile durante la compilazione del modulo: premi Esc per uscire');return}if(!available(c)){toast('«'+c.label+'» non è disponibile in '+appName());return}if(isCalc()&&id!=='editCell')finishCell();hideTip();const said=saidN;await handleAction(id);refreshToggles();if(saidN!==said)return;if(c.toggle&&!c.quiet){const on=safe(c.toggle);announce(on&&c.say?c.say:c.label+(on?' attivato':' disattivato'))}else if(c.say)announce(c.say)}
+async function runCommand(id){const c=C[id];if(!c)return;if(isWord()&&document.activeElement===$('wordEditor')&&inEditor())wordSelectionSave();if(reading&&isWord()&&!READ_OK.has(id)){toast('«'+c.label+'» non è disponibile in modalità lettura: premi Esc per tornare alla modifica');return}if(formMode&&isWord()&&!READ_OK.has(id)&&!['formFill','ccEdit','controlsMenu','save','print','exportHtml'].includes(id)){toast('«'+c.label+'» non è disponibile durante la compilazione del modulo: premi Esc per uscire');return}const off=typeof cmdOff==='function'&&cmdOff(id);if(off){toast(off);return}if(!available(c)){toast('«'+c.label+'» non è disponibile in '+appName());return}if(isCalc()&&id!=='editCell')finishCell();hideTip();const said=saidN;await handleAction(id);refreshToggles();if(saidN!==said)return;if(c.toggle&&!c.quiet){const on=safe(c.toggle);announce(on&&c.say?c.say:c.label+(on?' attivato':' disattivato'))}else if(c.say)announce(c.say)}

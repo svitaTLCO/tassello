@@ -54,15 +54,17 @@ async function check(doc) {
   eq(latin((await doc.object(7))[0].bytes), 'titolo'); eq(latin(await doc.stream(await doc.object(6))), '<xmp/>'); eq(latin(await doc.stream(await doc.object(8))), 'in chiaro');
 }
 for (const nome of Object.keys(TIPI)) {
-  test(nome + ': password vuota', async () => { const d = await pdfOpen(cifrato(nome)); await check(d); eq(d.canEdit, false); eq(d.warnings, []); });
+  test(nome + ': password vuota', async () => { const d = await pdfOpen(cifrato(nome)); await check(d); eq(d.may.edit, false); eq(d.warnings, []); });
   test(nome + ': password giusta', async () => check(await pdfOpen(cifrato(nome, { user: 'segreta' }), { password: 'segreta' })));
-  test(nome + ': password del proprietario', async () => { const d = await pdfOpen(cifrato(nome, { user: 'segreta' }), { password: 'capo' }); await check(d); eq(d.canEdit, true); });
-  test(nome + ': password errata', () => rejects(pdfOpen(cifrato(nome, { user: 'segreta' }), { password: 'no' }), 'password'));
+  test(nome + ': password del proprietario', async () => { const d = await pdfOpen(cifrato(nome, { user: 'segreta' }), { password: 'capo' }); await check(d); eq(d.may.edit, true); });
+  test(nome + ': password errata', () => rejects(pdfOpen(cifrato(nome, { user: 'segreta' }), { password: 'no' }), 'password-sbagliata'));
+  test(nome + ': password mancante', () => rejects(pdfOpen(cifrato(nome, { user: 'segreta' })), 'password'));
+  test(nome + ': permessi', async () => { const all = { print: true, copy: true, edit: true }; eq((await pdfOpen(cifrato(nome, { user: 'segreta' }), { password: 'capo' })).may, all); eq((await pdfOpen(cifrato(nome, { P: -4 }))).may, all); eq((await pdfOpen(cifrato(nome, { P: -4 & ~4 }))).may, { ...all, print: false }); eq((await pdfOpen(cifrato(nome, { P: -4 & ~16 }))).may, { ...all, copy: false }); eq((await pdfOpen(cifrato(nome, { P: -4 & ~8 }))).may, { ...all, edit: false }); });
   test(nome + ': metadati in chiaro', async () => { if (nome.startsWith('RC4 4') || nome === 'RC4 128') return; await check(await pdfOpen(cifrato(nome, { meta: false }))); });
   test(nome + ': oggetti compressi', async () => check(await pdfOpen(cifrato(nome, { pack: true }))));
   test(nome + ': file riparato', async () => { const d = await pdfOpen(bytes(latin(cifrato(nome, { pack: true })).replace(/startxref\n\d+/, 'startxref\n1'))); await check(d); });
 }
-test('modifica permessa', async () => eq((await pdfOpen(cifrato('AES 128', { P: -4 }))).canEdit, true));
+test('modifica permessa', async () => eq((await pdfOpen(cifrato('AES 128', { P: -4 }))).may.edit, true));
 test('password con lettere accentate', async () => { await check(await pdfOpen(cifrato('AES 256', { user: 'perché' }), { password: 'perché' })); await check(await pdfOpen(cifrato('RC4 128', { user: 'perché' }), { password: 'perché' })); });
 test('cifratura di altri', () => rejects(pdfOpen(bytes(latin(cifrato('RC4 128')).replace('/Filter/Standard', '/Filter/Altro\x20\x20\x20'))), 'cifratura-non-disponibile'));
 test('senza crypto.subtle', async () => {
@@ -70,9 +72,9 @@ test('senza crypto.subtle', async () => {
   try { await rejects(pdfOpen(cifrato('AES 128')), 'cifratura-non-disponibile'); await check(await pdfOpen(cifrato('RC4 128'))); eq((await pdfOpen(makePdf({ 1: '<</Type/Catalog/Pages 2 0 R>>', 2: '<</Type/Pages/Kids[3 0 R]>>', 3: '<</Type/Page>>' }))).pages.length, 1); }
   finally { Object.defineProperty(globalThis, 'crypto', c); }
 });
-test('lettere che la password vecchia non sa scrivere non si troncano', () => rejects(pdfOpen(cifrato('RC4 128', { user: 'AB' }), { password: 'Łɂ' }), 'password'));
+test('lettere che la password vecchia non sa scrivere non si troncano', () => rejects(pdfOpen(cifrato('RC4 128', { user: 'AB' }), { password: 'Łɂ' }), 'password-sbagliata'));
 test('password con segni composti: vale la forma normale', async () => { await check(await pdfOpen(cifrato('AES 256', { user: 'fi' }), { password: 'ﬁ' })); });
-test('permessi cambiati a mano: valgono quelli cifrati', async () => { eq((await pdfOpen(cifrato('AES 256', { P: -44 | 8, perms: -44 & ~8 }))).canEdit, false); eq((await pdfOpen(cifrato('AES 256', { P: -44 & ~8, perms: -44 | 8 }))).canEdit, true); });
+test('permessi cambiati a mano: valgono quelli cifrati', async () => { eq((await pdfOpen(cifrato('AES 256', { P: -44 | 8, perms: -44 & ~8 }))).may.edit, false); eq((await pdfOpen(cifrato('AES 256', { P: -44 & ~8, perms: -44 | 8 }))).may.edit, true); });
 test('cifratura che punta a un oggetto assente: avviso', async () => { const d = await pdfOpen(makePdf({ 1: '<</Type/Catalog/Pages 2 0 R>>', 2: '<</Type/Pages/Kids[3 0 R]/Count 1>>', 3: '<</Type/Page>>' }, { trailer: '/Root 1 0 R/Encrypt 77 0 R' })); ok(d.warnings.some(w => w.code === 'cifratura-illeggibile')); });
 test('metodo di cifratura sconosciuto: lo si dice', () => rejects(pdfOpen(bytes(latin(cifrato('AES 128')).replace('/CFM/AESV2', '/CFM/AESV9'))), 'cifratura-non-disponibile'));
 await run('Password');
