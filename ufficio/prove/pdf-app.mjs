@@ -301,6 +301,36 @@ prova('anello del fuoco nel testo: almeno 2 punti sullo schermo, anche dopo aver
   const spessore = `const r=document.querySelector('.pdf-ring');if(!r)return 0;const s=r.getBoundingClientRect().width/r.offsetWidth,c=getComputedStyle(r),m=c.boxShadow.match(/0px 0px 0px ([\\d.]+)px/),b=c.borderTopStyle==='solid'?parseFloat(c.borderTopWidth):0;return Math.max(m?+m[1]:0,b)*s`;
   ok(await a.eval(spessore) >= 1.95, 'al 100%: ' + await a.eval(spessore)); for (let i = 0; i < 4; i++) await a.key('-'); await wait(400); await a.until(`document.querySelector('.pdf-ring')`); const t = await a.eval(spessore); ok(t >= 1.95, 'dopo lo zoom: ' + t);
 });
+prova('ricerca: il risultato corrente si distingue anche per la forma, non solo per il colore', async a => {
+  await a.open(libro(), 'libro.pdf'); await a.until(TESTO, 8000, 0); await a.eval(`openFind();$('findText').value='capitolo';runFind();return 1`); await a.until(`CSS.highlights.get('pdf-cur')?.size`, 8000);
+  const st = await a.eval(`const e=document.querySelector('.pdf-text span'),c=getComputedStyle(e,'::highlight(pdf-cur)'),d=getComputedStyle(e,'::highlight(pdf-all)');return [c.textDecorationLine,d.textDecorationLine]`);
+  eq(st, ['underline', 'none']);
+});
+prova('titoli trovati: compaiono mentre si legge, senza dire il falso, e la voce scelta resta', async a => {
+  const body = Array.from({ length: 30 }, (_, k) => riga(40, 280 - k * 8, `Riga ${k} con un po di testo normale da leggere`, 7)).join('');
+  await a.open(makePdf(pages(Array.from({ length: 260 }, (_, i) => ({ t: 'Capitolo ' + (i + 1), s: body })))), 'lungo.pdf'); await a.eval(`$('pdSidePaneTes').click();return 1`); await wait(100);
+  ok(!/non si trovano titoli/.test(await a.eval(`$('pdfMarkNote').textContent`)), 'dice che non ci sono titoli mentre legge');
+  await a.until(`PDF_TREE.list.length>0`, 20000); ok(await a.eval(`Pv.reading`), 'i titoli arrivano solo alla fine');
+  await a.until(`!Pv.reading&&PDF_TREE.list.length>=200`, 60000); await a.eval(`$('pdfMarks').focus();return 1`); for (let i = 0; i < 5; i++) await a.key('ArrowDown'); eq(await a.eval(`PDF_TREE.at`), 5);
+  await a.eval(`pdfSideTab('thumbs');$('pdfThumbs').focus();return 1`); await a.key('End'); await a.key('Enter'); await wait(1500); await a.until(`!Pv.reading`, 20000); eq(await a.eval(`PDF_TREE.at`), 5);
+});
+prova('riquadro ridotto: i titoli trovati non si chiamano segnalibri', async a => {
+  await a.open(makePdf(brani()), 'senza.pdf'); await a.until(`/titoli trovati/.test($('pdfMarkNote').textContent)`); const l = await a.eval(`$('pdSidePaneTes').getAttribute('aria-label')`); ok(/2 titoli trovati/.test(l) && !/segnalib.*2|2 segnalib/.test(l), l);
+  await a.open(libro(), 'libro.pdf'); await a.until(`Pv.own`); ok(/3 segnalibri/.test(await a.eval(`$('pdSidePaneTes').getAttribute('aria-label')`)));
+});
+prova('il testo del documento si legge nella sua lingua: cursore, ricerca, titoli trovati', async a => {
+  await a.open(makePdf(Object.assign(brani(), { 1: '<</Type/Catalog/Pages 2 0 R/Lang(en-GB)>>' })), 'en.pdf'); await a.until('Pv.texts.size===2'); await a.until(`/titoli trovati/.test($('pdfMarkNote').textContent)`);
+  await a.key('F7'); await a.key((MAC ? 'Alt' : 'Ctrl') + '+ArrowRight'); await wait(200); eq(await a.eval(`[...$('srLive').querySelectorAll('[lang]')].map(e=>e.lang+':'+e.textContent)`), ['en-GB:Titolo']); await a.key('Escape');
+  await a.eval(`openFind();$('findText').value='riga';runFind();return 1`); await a.until(`/di/.test($('findCount').textContent)`, 8000); ok(await a.eval(`$('findCount').querySelector('[lang=en-GB]')?.textContent.includes('riga')`), 'il contesto della ricerca non ha la lingua');
+  await a.eval(`closeFind(false);$('pdSidePaneTes').click();return 1`); await a.until(`!$('pdSidePane').hidden&&$('pdfMarks').querySelector('[role=treeitem]')`); eq(await a.eval(`[...$('pdfMarks').querySelectorAll('[role=treeitem] .n')].map(e=>e.closest('[lang]')?.lang)`), ['en-GB', 'en-GB']);
+});
+prova('F6 sul documento: un nome solo; panoramica senza doppioni; lo zoom si trova nella barra', async a => {
+  await a.open(rosso(), 'r.pdf'); await a.until('Pv.ready'); await a.eval(`$('pdfBar').querySelector('button').focus();return 1`); await a.said();
+  for (let i = 0; i < 6 && !(await a.eval(`document.activeElement.id==='pdfScroll'`)); i++) await a.key('F6'); eq(await a.eval(`document.activeElement.id`), 'pdfScroll'); const d = await a.said(300);
+  ok(!d.some(t => /Documento PDF/.test(t)) || await a.eval(`$('pdfViewTitle').textContent==='Documento PDF'`), 'due nomi: ' + d.join(' | '));
+  await a.eval(`runCommand('pdOverview');return 1`); await a.until(`$('pdfSum')`); await wait(100); ok(await a.eval(`const d=$('modal').getAttribute('aria-describedby'),e=d&&document.getElementById(d);return !e||!e.contains(document.activeElement)`), 'riassunto letto due volte'); await a.key('Escape');
+  const z = await a.eval(`const e=$('pdfZoomInfo');return [e.getAttribute('aria-hidden'),e.textContent]`); ok(z[0] !== 'true' && /Zoom.*100%/.test(z[1]), JSON.stringify(z));
+});
 const posta = () => { const o = pages([{ t: 'Contatti', s: riga(40, 250, 'Sito posta telefono') }]), a = (n, box, s) => { o[n] = `<</Type/Annot/Subtype/Link/Rect[${box}]${s}>>`; };
   a(60, '40 247 70 261', '/A<</S/URI/URI(https://esempio.it/)>>'); a(61, '72 247 110 261', '/A<</S/URI/URI(mailto:noi@esempio.it)>>'); a(62, '112 247 170 261', '/A<</S/URI/URI(tel:+390612345)>>'); o[20] = o[20].replace('/Parent', '/Annots[60 0 R 61 0 R 62 0 R]/Parent'); return makePdf(o); };
 prova('link esterni: la conferma parte da Annulla, la posta ha la sua finestra, il telefono no', async a => {
@@ -639,7 +669,7 @@ prova('una ricerca di titoli lunga si ferma con Esc o con un altro comando, e no
 prova('un file che non si apre: il motivo si sente per ultimo', async a => { await a.eval(`setMode('pdf')`); await a.said(400); await a.pick(bytes('ciao'), 'rotto.pdf'); const d = await a.said(900); ok(/non è un PDF/.test(d.at(-1)), JSON.stringify(d)); });
 prova('panoramica: focus in alto, descrizione breve, lingua detta anche se manca', async a => {
   const o = pages(Array.from({ length: 40 }, (_, i) => ({ t: 'Titolo ' + i, s: riga(40, 250, 'Testo normale che segue il titolo, lungo') }))); await a.open(makePdf(o), 'p.pdf'); await a.until(`Pv.texts.size===40`); await a.eval(`runCommand('pdOverview');return 1`); await a.until(`!$('modalbg').hidden`); await wait(100);
-  eq(await a.eval(`const p=$('modal'),e=document.activeElement.getBoundingClientRect(),m=p.getBoundingClientRect(),d=p.getAttribute('aria-describedby').split(' ').map(i=>$(i).textContent).join(' ');return [e.top>=m.top&&e.top<m.top+200,d.length<400,/Lingua non indicata dal documento/.test($('dlgBody').textContent)]`), [true, true, true]); await a.key('Escape');
+  eq(await a.eval(`const p=$('modal'),e=document.activeElement.getBoundingClientRect(),m=p.getBoundingClientRect(),d=(p.getAttribute('aria-describedby')||'').split(' ').filter(Boolean).map(i=>$(i).textContent).join(' ');return [e.top>=m.top&&e.top<m.top+200,d.length<400,/Lingua non indicata dal documento/.test($('dlgBody').textContent)]`), [true, true, true]); await a.key('Escape');
   o[1] = '<</Type/Catalog/Pages 2 0 R/Lang(en)>>'; await a.open(makePdf(o), 'en.pdf'); await a.until(`Pv.texts.size===40`); await a.eval(`runCommand('pdOverview');return 1`); await a.until(`!$('modalbg').hidden`); eq(await a.eval(`$('dlgBody').querySelector('[data-go] [lang]').lang+'|'+$('dlgBody').querySelector('[data-go] [lang]').textContent`), 'en|Titolo 0');
 });
 prova('numero di pagina sbagliato: il campo lo dice; si accetta anche 1.234', async a => {

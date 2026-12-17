@@ -11,7 +11,8 @@ const sayFrom=()=>({sig:keySig,seq:keySeq}),queueSay=(prev,from,msg)=>from&&from
 // Messaggio temporaneo, letto dagli screen reader: si svuota e si riscrive perché venga annunciato anche se uguale. Un
 // messaggio che arriva prima che il precedente sia scritto gli si accoda, e il riquadro resta in proporzione alla lunghezza.
 let toastFrom=null;function toast(message){const box=$('toast');saidN++;toastNext=queueSay(toastNext,toastFrom,String(message??''));toastFrom=sayFrom();clearTimeout(toastTimer);clearTimeout(toastShow);box.textContent='';toastShow=setTimeout(()=>{box.textContent=toastNext;box.classList.add('show');toastTimer=setTimeout(()=>box.classList.remove('show'),Math.max(4200,toastNext.length*60));toastNext=''},40)}
-let liveTimer,liveNext='',liveFrom=null;function announce(msg){msg=String(msg??'').trim();if(!msg)return;saidN++;const el=$('srLive');liveNext=queueSay(liveNext,liveFrom,msg);liveFrom=sayFrom();el.textContent='';clearTimeout(liveTimer);liveTimer=setTimeout(()=>{el.textContent=liveNext;liveNext=''},70)}
+// Con lang e part, il pezzo part del messaggio (testo di un documento) si legge nella sua lingua.
+let liveTimer,liveNext='',liveFrom=null,liveLang=null;function announce(msg,lang,part){msg=String(msg??'').trim();if(!msg)return;saidN++;const el=$('srLive');liveNext=queueSay(liveNext,liveFrom,msg);liveFrom=sayFrom();liveLang=lang&&part&&msg.includes(part)?{lang,part,msg}:null;el.textContent='';clearTimeout(liveTimer);liveTimer=setTimeout(()=>{const t=liveNext,L=liveLang;liveNext='';liveLang=null;if(!L||!t.endsWith(L.msg)){el.textContent=t;return}const k=t.length-L.msg.length+L.msg.indexOf(L.part),s=document.createElement('span');s.lang=L.lang;s.textContent=L.part;el.replaceChildren(t.slice(0,k),s,t.slice(k+L.part.length))},70)}
 // Le descrizioni lunghe (più di due frasi) vanno in una finestra, che resta finché non si chiude e che lo screen reader
 // legge all'apertura, una frase per paragrafo; quelle brevi restano un messaggio.
 function sayLong(title,text){text=String(text??'').trim();const parts=text.split(/(?<=[.!?])\s+(?=[A-ZÀ-ÖØ-Þ«"0-9])/);if(parts.length<=2&&text.length<=200)return toast(text);saidN++;
@@ -69,7 +70,7 @@ function modal(title,body,fields=[],actionLabel='Conferma',opts={}){return new P
   if(anchor){const after=anchor.nextElementSibling;box.hidden=false;(after?.classList.contains('hint')?after:anchor).after(box)}
   else{box.hidden=false;$('dialogForm').querySelector('.modal-actions').before(box)}
   box.textContent='';setTimeout(()=>{box.textContent=err.msg},50)};
- pane.className='modal'+(opts.wide?' wide':'');pane.setAttribute('aria-describedby',opts.describedBy||'dlgBody');
+ pane.className='modal'+(opts.wide?' wide':'');if(opts.describedBy==='')pane.removeAttribute('aria-describedby');else pane.setAttribute('aria-describedby',opts.describedBy||'dlgBody');
  const extra=(opts.buttons||[]).map((b,i)=>`<button type="button" class="btn${i?'':' left'}" id="dlgBtn${i}">${esc(b.label)}</button>`).join('');
  pane.innerHTML=`<h2 id="dlgTitle">${esc(title)}</h2><div id="dlgBody" class="dlg-body">${body}</div><form id="dialogForm" novalidate>${fields.map(field).join('')}<p class="dlg-err" id="dlgErr" role="alert" hidden></p><div class="modal-actions">${extra}${opts.noCancel?'':'<button type="button" class="btn" id="cancelDlg">Annulla</button>'}<button class="btn primary" type="submit" id="okDlg">${esc(actionLabel)}</button></div></form>`;
  bg.hidden=false;if(typeof colorHints==='function')colorHints(pane);

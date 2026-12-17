@@ -527,7 +527,9 @@ html[data-contrast=high] .chart{border:2px solid #000}
 .word-content.show-marks span.tab::after{content:'→';position:absolute;left:0;top:-.1em;color:#6b8bd6;font-size:.85em;font-style:normal}
 .word-content.show-marks hr.pagebreak::after{content:'Interruzione di pagina ¶'}
 ::highlight(pdf-all){background-color:rgba(255,205,40,.5);color:transparent}
-::highlight(pdf-cur){background-color:rgba(255,120,0,.6);color:transparent}
+/* Il risultato corrente ha anche una sottolineatura scura e spessa: si distingue senza i colori. */
+::highlight(pdf-cur){background-color:rgba(255,120,0,.7);color:transparent;text-decoration:underline .2em solid #5c1f00}
+@media (forced-colors:active){::highlight(pdf-all){background-color:Highlight}::highlight(pdf-cur){background-color:Mark;text-decoration:underline .2em solid CanvasText}}
 ::highlight(os-spaces){background-color:rgba(107,139,214,.28)}
 .word-content p.dropcap::first-letter{float:left;font-size:3.35em;line-height:.82;margin:.06em .08em 0 0;font-weight:600;color:var(--dropcap-color,inherit)}
 .page-deco{position:absolute;inset:0;pointer-events:none;z-index:0;overflow:hidden}
