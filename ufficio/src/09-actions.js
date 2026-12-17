@@ -115,10 +115,11 @@ for(const id of ['fxCatRecent','fxCatMath','fxCatStat','fxCatLogic','fxCatText',
 // Esegue un comando della barra, della tavolozza o di una scorciatoia; gli errori diventano un avviso.
 // In Impagina valgono i suoi comandi (PAGE_ACTIONS) e, dei comuni, solo quelli di tutte le app (ALL_APPS); così in PDF con PDF_ACTIONS.
 const ALL_APPS=new Set(['palette','shortcuts','help','nextRegion','prevRegion','switchWord','switchExcel','switchPage','switchPdf','themeDark','contrast','filePanel','layoutMenu','layoutReset','showPgSide','showPgProps']);
-async function handleAction(action){const word=isWord();
- try{if(isPage()){if(PAGE_ACTIONS[action])await PAGE_ACTIONS[action]();else if(ALL_APPS.has(action))await COMMON_ACTIONS[action](false);else toast('Comando non disponibile in Impagina');return}
-  if(isPdf()){if(PDF_ACTIONS[action])await PDF_ACTIONS[action]();else if(ALL_APPS.has(action))await COMMON_ACTIONS[action](false);else toast('Comando non disponibile in PDF');return}
+// Restituisce un esito solo quando il comando non vale o finisce in errore: runCommand lo passa alla porta per l'agente.
+async function handleAction(action){const word=isWord(),no=m=>{toast(m);return {esito:'rifiutato',motivo:m}};
+ try{if(isPage()){if(PAGE_ACTIONS[action])await PAGE_ACTIONS[action]();else if(ALL_APPS.has(action))await COMMON_ACTIONS[action](false);else return no('Comando non disponibile in Impagina');return}
+  if(isPdf()){if(PDF_ACTIONS[action])await PDF_ACTIONS[action]();else if(ALL_APPS.has(action))await COMMON_ACTIONS[action](false);else return no('Comando non disponibile in PDF');return}
   if(TEXT_FORMATS.has(action)){formatCommand(action,word);return}
   const only=word?WORD_ACTIONS:SHEET_ACTIONS;if(only[action]){await only[action]();return}
-  if(Object.hasOwn(COMMON_ACTIONS,action))await COMMON_ACTIONS[action](word);else toast('Comando non disponibile in questa app')}
- catch(e){console.error(e);toast('Il comando non è riuscito: '+e.message)}}
+  if(Object.hasOwn(COMMON_ACTIONS,action))await COMMON_ACTIONS[action](word);else return no('Comando non disponibile in questa app')}
+ catch(e){console.error(e);toast('Il comando non è riuscito: '+e.message);return {esito:'fallito',motivo:String(e?.message||e)}}}

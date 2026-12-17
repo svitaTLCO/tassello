@@ -1,7 +1,7 @@
 // Conferme e archivi ZIP (DOCX e XLSX sono archivi ZIP).
 // In scrittura i file sono memorizzati senza compressione; in lettura si accettano dati memorizzati
 // o compressi con DEFLATE, decompressi dal browser con DecompressionStream.
-async function confirmAction(message){const answer=await modal('Conferma',esc(message),[],'Continua');return answer!==null}
+async function confirmAction(message){if(portaAttiva)return portaConferma(message);const answer=await modal('Conferma',esc(message),[],'Continua');return answer!==null}
 const CRC_TABLE=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
 function crc32(bytes){let c=0xFFFFFFFF;for(let i=0;i<bytes.length;i++)c=CRC_TABLE[(c^bytes[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0}
 function joinBytes(list){const out=new Uint8Array(list.reduce((n,a)=>n+a.length,0));let at=0;for(const a of list){out.set(a,at);at+=a.length}return out}

@@ -23,7 +23,9 @@ function parseRef(text){const m=CELL_REF_RE.exec(String(text??'').trim());if(!m)
 // Nomi dei file: niente caratteri vietati da Windows, al massimo 80 caratteri, estensione corretta.
 function safeFileName(name){const s=String(name||'').replace(/[\x00-\x1f\\/:*?"<>|]/g,'_').trim().slice(0,80);return s||'Documento'}
 const extName=(name,ext)=>`${safeFileName(name).replace(/\.(?:docx|xlsx|csv|html|json|txt|pdf)$/i,'')}.${ext}`;
-function download(content,fileName,mime){const payload=content instanceof Blob?content:new Blob([content],{type:mime||'application/octet-stream'}),url=URL.createObjectURL(payload),link=Object.assign(document.createElement('a'),{href:url,download:fileName});link.style.display='none';document.body.append(link);link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);link.remove()}
+// Durante un comando della porta per l'agente (15-porta.js) il file non si scarica: va a chi ospita la pagina.
+let porta=null,portaAttiva=false;
+function download(content,fileName,mime){const payload=content instanceof Blob?content:new Blob([content],{type:mime||'application/octet-stream'});if(porta){porta.file.push({nome:fileName,blob:payload});return}const url=URL.createObjectURL(payload),link=Object.assign(document.createElement('a'),{href:url,download:fileName});link.style.display='none';document.body.append(link);link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);link.remove()}
 // Pacchetti OOXML (DOCX e XLSX): dichiarazione XML, spazi dei nomi, tipi di contenuto e relazioni.
 const XML_DECL='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const DOC_REL=REL_NS,PKG_REL=OOXML+'package/2006/relationships',XLS_ML=OOXML+'spreadsheetml/2006/main',DOC_ML=OOXML+'wordprocessingml/2006/main',DML=OOXML+'drawingml/2006/';

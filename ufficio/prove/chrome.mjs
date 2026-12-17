@@ -33,7 +33,7 @@ export async function ufficio({ width = 1280, height = 860, scale = 1 } = {}) {
   const call = (method, params = {}, sessionId) => new Promise((ok, no) => { calls.set(++id, [ok, no]); ws.send(JSON.stringify({ id, method, params, sessionId })); });
 
   // Una scheda nuova con il suo archivio vuoto.
-  async function app({ width: w = width, height: h = height, scale: s = scale, touch = false } = {}) {
+  async function app({ width: w = width, height: h = height, scale: s = scale, touch = false, before = '' } = {}) {
     const { browserContextId } = await call('Target.createBrowserContext'), { targetId } = await call('Target.createTarget', { url: 'about:blank', browserContextId });
     const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true }), send = (m, p) => call(m, p, sessionId), errors = [], waits = []; let crashed = false;
     ears.set(sessionId, m => {
@@ -79,6 +79,8 @@ export async function ufficio({ width = 1280, height = 860, scale = 1 } = {}) {
       clean() { if (errors.length) throw Error('errori in console: ' + errors.join(' | ').slice(0, 400)); },
       close: () => call('Target.disposeBrowserContext', { browserContextId }).catch(() => { }),
     };
+    // before: codice che parte prima dello script della pagina, come farebbe chi ospita Tassello.
+    if (before) await send('Page.addScriptToEvaluateOnNewDocument', { source: before });
     await go(); return me;
   }
   return { app, close, page, dir };
