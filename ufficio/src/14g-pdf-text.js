@@ -23,9 +23,9 @@ const pdfLang=s=>/^[a-zA-Z]{2,3}([-_][a-zA-Z0-9]{2,8})*$/.test(s)?s.replace(/_/g
 
 // Le scritte diventano pezzi. Dove c'è uno spazio largo (colonne o celle scritte insieme) si dividono; i puntini di guida degli indici si tolgono.
 function pdfPieces(texts,view,links=[]){const all=[],over=pdfOver(links);for(const t of texts){const m=pdfMul(t.matrix,view),v=t.vertical,dx=v?-m[2]:m[0],dy=v?-m[3]:m[1],size=Math.hypot(m[2],m[3])||1,s=t.steps,ang=Math.atan2(dy,dx);if(!m.every(Number.isFinite))continue;
-  const put=(from,to,link)=>{const raw=t.text.slice(from,to),cut=raw.trimStart(),text=cut.trimEnd();if(!text){const l=all.at(-1);if(raw&&l&&l.t!==t)l.sr=true;return}const a=from+raw.length-cut.length,b=a+text.length;let x0=0,x1=t.width;if(s){x0=Infinity;x1=-Infinity;for(let i=2*a;i<2*b;i++){if(s[i]<x0)x0=s[i];if(s[i]>x1)x1=s[i]}}all.push({t,from:a,to:b,text,l0:x0,l1:x1,ox:m[4],oy:m[5],size,ang,sl:a>0||raw.length>cut.length,sr:b<t.text.length||cut.length>text.length,link})},near=over&&over(t),
-   // Dove cambia il link, la scritta si divide.
-   add=near?(from,to)=>{for(let a=from,was=near(a),i=a+1;i<=to;i++){const l=i<to?near(i):null;if(i===to||l!==was){put(a,i,was);a=i;was=l}}}:put;
+  const put=(from,to,link,inL,inR)=>{const raw=t.text.slice(from,to),cut=raw.trimStart(),text=cut.trimEnd();if(!text){const l=all.at(-1);if(raw&&l&&l.t!==t)l.sr=true;return}const a=from+raw.length-cut.length,b=a+text.length;let x0=0,x1=t.width;if(s){x0=Infinity;x1=-Infinity;for(let i=2*a;i<2*b;i++){if(s[i]<x0)x0=s[i];if(s[i]>x1)x1=s[i]}}all.push({t,from:a,to:b,text,l0:x0,l1:x1,ox:m[4],oy:m[5],size,ang,sl:a>0&&!(inL&&a===from)||raw.length>cut.length,sr:b<t.text.length&&!(inR&&b===to)||cut.length>text.length,link})},near=over&&over(t),
+   // Dove cambia il link, la scritta si divide; il taglio dentro una parola non è uno spazio.
+   add=near?(from,to)=>{for(let a=from,was=near(a),i=a+1;i<=to;i++){const l=i<to?near(i):null;if(i===to||l!==was){put(a,i,was,a>from,i<to);a=i;was=l}}}:put;
   let at=0;if(s)for(const k of t.text.matchAll(/(?:[.·_…]\s*){5,}|\s+/g)){const a=k.index,b=a+k[0].length;if(k[0].trim()){add(at,a);at=b}else if(a&&b<t.text.length&&Math.abs(s[2*b-1]-s[2*a])>1.5*size){add(at,a);at=b}}add(at,t.text.length)}
  // Pezzi con la stessa direzione: si raddrizzano insieme, così anche una pagina storta o girata ha righe orizzontali.
  const turns=new Map();for(const p of all){const k=((Math.round(p.ang*18/Math.PI)%36)+36)%36;(turns.get(k)||turns.set(k,[]).get(k)).push(p)}

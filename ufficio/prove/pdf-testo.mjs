@@ -102,6 +102,59 @@ test('etichette in fondo alla riga, a destra, restano per conto loro', async () 
 test('gli elementi di contorno si danno a parte, per poterli selezionare', async () => { const r = await read('/Artifact BMC ' + T(50, 820, 'Intestazione') + 'EMC ' + T(50, 700, 'Testo')); eq(pdfAsText(r), 'Testo'); eq(r.deco.map(b => b.text), ['Intestazione']); });
 test('un nome di campo senza senso non si legge; testo in parte illeggibile lo dice', async () => { const r = await read(T(50, 700, 'Testo che si legge bene'), { 10: '<</Subtype/Widget/FT/Tx/T(undefined)/Rect[50 600 100 620]>>' }, A4 + '/Annots[10 0 R]'); const f = r.blocks.at(-1); eq([f.alt, f.what, f.box], ['senza nome', 'Campo', [50, 600, 100, 620]]); });
 
+test('mutanti: poche lettere illeggibili non rendono illeggibile la pagina, molte sì', async () => {
+  eq((await read(T(50, 700, 'Testo che si legge bene') + 'BT /F 12 Tf 50 680 Td <01> Tj ET')).unreadable, false);
+  eq((await read(T(50, 700, 'ab') + 'BT /F 12 Tf 50 680 Td <0102030405> Tj ET')).unreadable, true);
+});
+test('mutanti: un link sopra una parte della riga non toglie né ripete lettere', async () => {
+  const link = r => `<</Subtype/Link/Rect[${r}]/A<</S/URI/URI(https://example.org/)>>>>`, at = (c, r) => read(c, { 10: link(r) }, A4 + '/Annots[10 0 R]');
+  for (const r of ['45 695 400 712', '80 695 140 712', '45 695 62 712']) eq(pdfAsText(await at(T(50, 700, '1 Introduzione generale 3'), r)), '1 Introduzione generale 3', r);
+  eq((await at(T(50, 700, 'Xyz e altro'), '45 695 56 712')).blocks[0].runs.map(u => [u.text, !!u.link]), [['X', true], ['yz e altro', false]]);
+});
+test('mutanti: il corpo del testo è la grandezza che pesa di più fra quelle su più di due righe', async () => {
+  const body = y => col(50, y, ['Testo normale della pagina che prosegue a lungo per riempire', 'la riga intera e poi ancora la seconda riga del capoverso,', 'e una terza riga per avere un corpo di testo vero e proprio.']);
+  eq(kinds(await read(T(50, 790, 'Primo titolo', 16) + body(760) + T(50, 650, 'Secondo titolo', 16) + body(620) + T(50, 510, 'Terzo titolo', 16) + body(480))), ['h2', 'p', 'h2', 'p', 'h2', 'p']);
+  eq(kinds(await read(T(40, 790, 'Una scritta grande e lunga in cima alla pagina', 12 * 1.8) + body(740) + T(40, 600, 'Una seconda scritta grande e lunga in fondo', 12 * 1.8))), ['h1', 'p', 'h1']);
+});
+test('mutanti: un elemento con i tag senza ruolo va a capo solo dove cambia la scritta', async () => {
+  const r = await tagged(mark(0, T(50, 700, 'Prima riga del testo')) + mark(1, T(50, 688, 'seconda riga dello stesso')) + mark(2, T(50, 676, 'Riga in grassetto', 10, 'B')), '32 0 R', { 32: el('Div', '[0 1 2]') });
+  eq(r.blocks.map(b => b.text), ['Prima riga del testo seconda riga dello stesso', 'Riga in grassetto']);
+});
+test('mutanti: un widget senza tipo di campo, o senza riquadro, non è un campo', async () => {
+  for (const w of ['<</Subtype/Widget/T(x)/V(valore)/Rect[50 600 100 620]>>', '<</Subtype/Widget/FT/Tx/T(x)/V(valore)>>']) eq((await read(T(50, 700, 'Testo della pagina'), { 10: w }, A4 + '/Annots[10 0 R]')).blocks.map(b => b.kind), ['p'], w);
+});
+test('mutanti: fra cinese e latino lo spazio segue la regola latina, fra due cinesi quella larga', async () => {
+  const x = { 7: uni([['01', '6F22'], ['02', '5B57']]), 6: '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/ToUnicode 7 0 R/FirstChar 1/LastChar 2/Widths[1000 1000]>>' }, cjk = (X, h) => `BT /A 10 Tf ${X} 700 Td <${h}> Tj ET `;
+  eq(await text(cjk(50, '0102') + T(75, 700, 'PDF'), x, A4, '/Font<</A 6 0 R/F 9 0 R>>'), '漢字 PDF');
+  eq(await text(cjk(50, '0102') + cjk(75, '0201'), x, A4, '/Font<</A 6 0 R/F 9 0 R>>'), '漢字字漢');
+});
+test('mutanti: una voce di elenco col segno, scritta più grande, resta una voce', async () => {
+  const body = col(50, 700, ['Testo normale della pagina che prosegue a lungo per riempire', 'la riga intera e poi ancora la seconda riga del capoverso,', 'e una terza riga per avere un corpo di testo vero e proprio.']);
+  eq(kinds(await read(body + T(50, 640, '\x95', 14) + T(70, 640, 'Voce grande', 14) + T(50, 620, '\x95', 14) + T(70, 620, 'Altra voce', 14))), ['p', 'li', 'li']);
+});
+test('mutanti: il grassetto fa un titolo solo se è meno di metà della pagina', async () => {
+  eq(kinds(await read(T(50, 700, 'Titolo forte', 10, 'B') + T(50, 680, 'Testo piano.'))), ['p', 'p']);
+  eq(kinds(await read(T(50, 700, 'Titolo forte', 10, 'B') + T(50, 680, 'Testo piano e un po'))), ['h3', 'p']);
+});
+test('mutanti: dove cominciano molte righe comincia una colonna, anche se una riga ci arriva quasi attaccata', async () => {
+  const l = [['Nome', 'Mario'], ['Cognome', 'Rossi'], ['Telefono', '06 1234'], ['Posta', 'mario@example.org'], ['Citta', 'Roma'], ['Paese', 'Italia'], ['Luogo e data di nascita completi', 'Roma, 1 gennaio']];
+  const r = await read(l.map(([a, b], i) => T(50, 700 - i * 14, a) + T(200, 700 - i * 14, b)).join('')), t = r.blocks.find(b => b.kind === 'table');
+  eq(t?.rows.at(-1).map(c => c.text), ['Luogo e data di nascita completi', 'Roma, 1 gennaio']);
+});
+test('mutanti: quando un insieme di pezzi è prosa', async () => {
+  const P = l => M.pdfProse(l.map(([w, n]) => ({ x0: 0, x1: w, n })));
+  eq([[[120, 20], [100, 31], [150, 22]], [[170, 33], [80, 8], [200, 13], [110, 20], [120, 14]]].map(P), [true, true]);
+  eq([[[40, 16], [50, 36], [140, 38], [140, 15], [70, 37], [30, 40]], [[70, 16], [120, 33], [10, 10], [170, 22], [60, 21], [70, 22]], [[120, 12], [150, 27], [110, 33], [200, 25], [10, 23]]].map(P), [false, false, false]);
+});
+test('mutanti: una riga rientrata, centrata solo per caso, comincia un capoverso', async () => {
+  eq((await read(T(50, 700, 'Prima riga di un capoverso qualunque') + T(62, 688, 'Nuovo capoverso che rientra un poco'))).blocks.length, 2);
+});
+test('mutanti: colonne staccate contano tutte le distanze fra le righe; colonne che si toccano non hanno un canale', async () => {
+  const S = l => l.map(([x0, x1, y, size, n]) => ({ x0, x1, y, size, n, ps: [{ text: 'testo' }] }));
+  eq(M.pdfApart(S([[58, 131, 101, 11, 3], [54, 133, 120, 11, 37], [54, 132, 140, 11, 44], [54, 128, 161, 11, 41]]), S([[337, 522, 102, 10, 58], [329, 435, 117, 10, 44], [333, 580, 132, 10, 44], [337, 515, 150, 10, 48], [337, 458, 166, 10, 39]])), true);
+  eq(M.pdfGutter(S([[58, 238, 101, 15, 15], [54, 303, 121, 12, 54], [54, 212, 139, 11, 15], [50, 230, 157, 11, 8], [54, 307, 176, 11, 21], [54, 305, 195, 11, 15], [58, 297, 214, 12, 7], [58, 126, 233, 11, 47], [313, 412, 101, 12, 60], [309, 399, 121, 12, 60], [313, 499, 143, 12, 27], [305, 380, 164, 12, 60], [305, 490, 186, 12, 47]])), null);
+});
+
 // Ostili.
 const quick = async (p, ms = 6000) => { const t = performance.now(), r = await p; ok(performance.now() - t < ms, `${Math.round(performance.now() - t)} ms`); return r; };
 test('ostile: albero dei tag circolare, con rimandi ripetuti', async () => eq(pdfAsText(await quick(tagged(mark(0, T(50, 700, 'uno')), '32 0 R 32 0 R 31 0 R 30 0 R', { 32: el('P', '[0 0 0 32 0 R 31 0 R]') }, '/RoleMap<</P/Q/Q/P>>'))), 'uno'));
