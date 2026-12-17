@@ -60,6 +60,7 @@ prova('ogni comando del registro, in PDF, non tocca le altre app e non fa errori
 });
 prova('la copia scaricata è identica all’originale', async a => { const b = rosso(); await a.open(b, 'orig.pdf'); eq(await a.eval(`let got=null;const was=URL.createObjectURL;URL.createObjectURL=x=>{got=x;return was(x)};HTMLAnchorElement.prototype.click=function(){window.nome=this.download};handleAction('pdCopy');await new Promise(r=>setTimeout(r,50));URL.createObjectURL=was;const u=new Uint8Array(await got.arrayBuffer());return [window.nome,u.length,u.every((x,i)=>x===Pv.bytes[i]),got.type]`), ['orig.pdf', b.length, true, 'application/pdf']); });
 // Le pagine a schermo.
+const MAC = process.platform === 'darwin';
 const molte = n => { const o = { 1: '<</Type/Catalog/Pages 2 0 R>>', 2: `<</Type/Pages/MediaBox[0 0 595 842]/Resources<<>>/Count ${n}/Kids[${Array.from({ length: n }, (_, i) => `${10 + i} 0 R`).join(' ')}]>>`, 3: { s: '1 0 0 rg 0 0 595 842 re f' }, 4: { s: '0 0 1 rg 0 0 595 842 re f' } }; for (let i = 0; i < n; i++) o[10 + i] = `<</Type/Page/Parent 2 0 R/Contents ${i % 2 ? 4 : 3} 0 R>>`; return makePdf(o); };
 const FERMA = `!Pv.pumping&&!Pv.timer`, TELE = `const l=[...document.querySelectorAll('#pdfPages canvas')];return {pagine:new Set(l.map(c=>c.parentNode)).size,punti:l.reduce((a,c)=>a+c.width*c.height,0),lato:Math.max(0,...l.map(c=>Math.max(c.width,c.height)))}`;
 // Il punto del PDF (pagina, x, y) che sta al centro della vista, e dove sta a schermo un punto del PDF.
@@ -273,6 +274,22 @@ prova('link: nome, clic, Invio e ritorno', async a => {
   const clic = async (n) => { await a.eval(`const e=$('pdfPages').children[0].querySelectorAll('[role=link]')[arg];e.focus();e.click();return 1`, n); await wait(120); };
   await clic(1); eq(await a.eval(`[$('modalbg').hidden,window.aperti.length]`), [false, 0]); const t = await a.eval(`$('dlgBody').textContent`); for (const w of ['https://xn--pple-43d.com/a?b=1', 'Sito: xn--pple-43d.com', 'imitarne']) ok(t.includes(w), `manca ${w} in ${t}`); await a.key('Escape'); eq(await a.eval(`[window.aperti.length,document.activeElement.textContent.trim()]`), [0, 'sito web']);
   await clic(1); await a.eval(`$('okDlg').click()`); await wait(50); eq(await a.eval('window.aperti'), [['https://xn--pple-43d.com/a?b=1', '_blank', 'noopener,noreferrer']]); await a.said(300); await clic(2); ok((await a.said(400)).some(t => /esegue uno script/.test(t))); eq(await a.eval('window.aperti.length'), 1);
+});
+prova('numero di pagina sbagliato: l’errore resta scritto vicino al campo e cita i numeri del documento', async a => {
+  await a.open(libro(), 'libro.pdf'); await a.until('Pv.ready'); await a.eval(`$('pdfPageNo').focus();$('pdfPageNo').value='zz';return 1`); await a.key('Enter'); await wait(4500);
+  const e = await a.eval(`const e=$('pdfPageErr'),r=e.getBoundingClientRect(),c=getComputedStyle(e);return [e.textContent,r.width>40&&r.height>8&&c.clip!=='rect(0px, 0px, 0px, 0px)',getComputedStyle($('pdfPageNo')).outlineStyle+'|'+getComputedStyle($('pdfPageNo')).borderColor]`);
+  ok(/stampato sulla pagina, per esempio i$/.test(e[0]) && /1 a 5/.test(e[0]), e[0]); ok(e[1], 'non si vede'); ok(!/none\|/.test(e[2]) || /rgb\((1[5-9]\d|2\d\d), \d{1,2}, /.test(e[2]), 'il campo non cambia: ' + e[2]);
+  await a.eval(`$('pdfPageNo').value='2';return 1`); await a.key('Enter'); eq(await a.eval(`$('pdfPageErr').textContent`), '');
+});
+const posta = () => { const o = pages([{ t: 'Contatti', s: riga(40, 250, 'Sito posta telefono') }]), a = (n, box, s) => { o[n] = `<</Type/Annot/Subtype/Link/Rect[${box}]${s}>>`; };
+  a(60, '40 247 70 261', '/A<</S/URI/URI(https://esempio.it/)>>'); a(61, '72 247 110 261', '/A<</S/URI/URI(mailto:noi@esempio.it)>>'); a(62, '112 247 170 261', '/A<</S/URI/URI(tel:+390612345)>>'); o[20] = o[20].replace('/Parent', '/Annots[60 0 R 61 0 R 62 0 R]/Parent'); return makePdf(o); };
+prova('link esterni: la conferma parte da Annulla, la posta ha la sua finestra, il telefono no', async a => {
+  await a.open(posta(), 'p.pdf'); await a.until(TESTO, 8000, 0); await a.eval(`window.aperti=[];window.open=(...l)=>{window.aperti.push(l);return null};window.ancore=[];const c=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(/^mailto:/.test(this.href))window.ancore.push([this.href,this.target]);else c.call(this)};return 1`);
+  const clic = async (n) => { await a.eval(`const e=$('pdfPages').children[0].querySelectorAll('[role=link]')[arg];e.focus();e.click();return 1`, n); await wait(150); };
+  await clic(0); eq(await a.eval(`document.activeElement.id`), 'cancelDlg'); await a.key('Enter'); await wait(100); eq(await a.eval(`[$('modalbg').hidden,window.aperti.length]`), [true, 0]);
+  await clic(1); const t = await a.eval(`$('dlgTitle').textContent+' | '+$('dlgBody').textContent+' | '+$('okDlg').textContent`); ok(/posta/i.test(t) && /noi@esempio\.it/.test(t) && !/Sito:/.test(t) && !/scheda/.test(t), t);
+  await a.eval(`$('okDlg').click();return 1`); await wait(100); eq(await a.eval(`[window.aperti.length,window.ancore]`), [0, [['mailto:noi@esempio.it', '']]]);
+  eq(await a.eval(`$('pdfPages').children[0].querySelectorAll('[role=link]')[2]?.getAttribute('aria-disabled')`), 'true', 'il link tel: resta apribile');
 });
 prova('segnalibri: albero da tastiera, numeri di pagina, titoli se mancano', async a => {
   await a.open(libro(), 'libro.pdf'); await a.until(TESTO, 8000, 0); eq(await a.eval(`$('pdSidePaneTes').hidden`), false); await a.eval(`$('pdSidePaneTes').click()`); await a.until(`!$('pdSidePane').hidden`); const voci = () => a.eval(`[...$('pdfMarks').querySelectorAll('[role=treeitem]')].filter(e=>e.offsetHeight).map(e=>[e.getAttribute('aria-level'),e.getAttribute('aria-expanded'),e.querySelector('.n').textContent])`);
@@ -518,6 +535,26 @@ prova('copia vietata: niente copia neanche con una finestra aperta, da «Trova»
   await a.eval(`runCommand('pdOverview');return 1`); await a.until(`!$('modalbg').hidden&&$('pdfSum')`, 8000);
   eq(await a.eval(`const b=$('pdfSum');getSelection().selectAllChildren(b);const ev=new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:new DataTransfer()});b.dispatchEvent(ev);return ev.defaultPrevented`), true, 'dalla panoramica');
 });
+prova('il nome cambiato nel titolo resta dopo una ricarica', async a => {
+  await a.open(rosso(), 'r.pdf'); await salvato(a); await a.eval(`const t=$('docTitle');t.value='Bilancio';t.dispatchEvent(new Event('input',{bubbles:true}));return 1`); await wait(1500); await salvato(a);
+  await a.reload(); await a.until(`Pv.doc&&Pv.ready`, 15000); eq(await a.eval(`[Pv.name,$('docTitle').value]`), ['Bilancio', 'Bilancio']);
+});
+prova('menu File in PDF: stampa e chiudi ci sono, e dice che il PDF resta nella bozza', async a => {
+  await a.open(rosso(), 'r.pdf'); await a.eval(`openFilePanel();return 1`); await a.until(`!$('filepanel').hidden`);
+  eq(await a.eval(`['print','pdClose'].map(k=>[...document.querySelectorAll('#filepanel .file-side [data-file-action='+k+']')].some(b=>b.offsetParent))`), [true, true]); ok(/bozza/.test(await a.eval(`$('fileIntro').textContent`)), 'non parla della bozza');
+  await a.eval(`document.querySelector('#filepanel .file-side [data-file-action=pdClose]').click();return 1`); await a.until(`!Pv.doc`);
+});
+prova('i suggerimenti di pagina prima e dopo dicono la scorciatoia vera', async a => {
+  eq(await a.eval(`['pdPrev','pdNext'].map(k=>/Alt\\+Pg(Su|Giù)/.test(document.querySelector('#pdfBar [data-action='+k+']').dataset.tip))`), [true, true]);
+});
+prova('Esc mentre si prepara la panoramica dice che si ferma la lettura, non la ricerca', async a => {
+  await a.open(fitte(120), 'f.pdf'); await a.until('Pv.ready'); await a.said(); await a.eval(`runCommand('pdOverview');return 1`); await wait(150); await a.key('Escape');
+  const d = (await a.said(300)).join(' '); ok(/Lettura.*interrotta/.test(d) && !/Ricerca/.test(d), d);
+});
+prova('Ctrl e + o − sulle pagine ingrandiscono il PDF, Ctrl+0 lo rimette al 100%', async a => {
+  await a.open(rosso(), 'r.pdf'); await a.until('Pv.ready'); await a.eval(`$('pdfScroll').focus();return 1`); const m = MAC ? 'Meta' : 'Ctrl';
+  await a.key(m + '+='); await wait(200); ok(await a.eval(`Pv.zoom>1`), 'non ingrandisce'); await a.key(m + '+-'); await a.key(m + '+-'); await wait(200); ok(await a.eval(`Pv.zoom<1`), 'non riduce'); await a.key(m + '+0'); await wait(200); eq(await a.eval(`Pv.zoom`), 1);
+});
 prova('due documenti: nella bozza resta solo il secondo', async a => {
   await a.open(rosso(), 'r.pdf'); await salvato(a); await a.open(blu(), 'b.pdf'); await salvato(a);
   eq(await a.eval(DB(`st=>st.getAllKeys()`)).then(k => k.filter(x => /^pdf/.test(x)).sort()), ['pdf', 'pdf-file']); eq(await a.eval(DB(`st=>st.get('pdf-file')`).replace('ok(out)', 'ok(out&&out.name)')), 'b.pdf');
@@ -537,11 +574,21 @@ prova('spazio esaurito o file troppo grande: il PDF non entra nella bozza e lo s
 // Accessibilità: rilievi della revisione.
 prova('cursore nel testo: si sceglie e si copia con la sola tastiera', async a => {
   await a.open(makePdf(brani()), 'b.pdf'); await a.until('Pv.texts.size===2'); await a.said(); await a.key('F7'); ok((await a.said(300)).some(t => /cursore nel testo/i.test(t)), 'non lo dice'); ok(await a.eval(`const c=document.querySelector('.pdf-caret')?.getBoundingClientRect(),s=$('pdfScroll').getBoundingClientRect();return c&&c.height>8&&c.left>s.left&&c.top>s.top&&c.bottom<s.bottom`), 'il cursore non si vede');
-  await a.key('Ctrl+Maiusc+ArrowRight'); eq(await a.eval(`getSelection().toString().trim()`), 'Titolo'); eq(await a.eval(COPIA), 'Titolo'); ok((await a.said(300)).some(t => /Titolo/.test(t)), 'non legge la parola');
+  await a.key((MAC ? 'Alt' : 'Ctrl') + '+Maiusc+ArrowRight'); eq(await a.eval(`getSelection().toString().trim()`), 'Titolo'); eq(await a.eval(COPIA), 'Titolo'); ok((await a.said(300)).some(t => /Titolo/.test(t)), 'non legge la parola');
   await a.key('ArrowDown');
   await a.key('Home'); await a.key('Maiusc+End'); eq(await a.eval(COPIA), 'Questa riga arriva quasi fino al bordo e la pa'); await a.key('ArrowDown'); await a.key('Home'); await a.key('Maiusc+ArrowRight'); await a.key('Maiusc+ArrowRight'); eq(await a.eval(COPIA), 'ro'); await a.key('Maiusc+ArrowLeft'); eq(await a.eval(COPIA), 'r');
   // Oltre l'ultima riga si passa alla pagina dopo, e indietro.
   await a.key('End'); for (let i = 0; i < 4; i++) await a.key('ArrowDown'); await a.until(`Pv.page===1||pdfPageOfNode(Pv.caret.node)===1`); await a.key('Escape'); eq(await a.eval(`[!!Pv.caret,!!document.querySelector('.pdf-caret')]`), [false, false]); await a.key('ArrowRight'); eq(await a.eval(`!!Pv.caret`), false);
+});
+prova('cursore nel testo: con Maiusc si sente solo ciò che si aggiunge o si toglie', async a => {
+  await a.open(makePdf(brani()), 'b.pdf'); await a.until('Pv.texts.size===2'); await a.key('F7'); await a.key('ArrowDown'); await a.key('Home'); await a.said();
+  const d = []; for (const k of ['Maiusc+ArrowRight', 'Maiusc+ArrowRight', 'Maiusc+ArrowLeft']) { await a.key(k); d.push((await a.said(300)).at(-1)); } eq(d, ['Q, scelto', 'u, scelto', 'u, tolto dalla scelta']);
+  await a.key('Maiusc+End'); ok((await a.said(300)).at(-1).startsWith('uesta riga'), 'rilegge dall’inizio');
+});
+prova('cursore nel testo sul Mac: Opzione+frecce di parola in parola, Cmd+frecce a inizio e fine riga', async a => {
+  if (!MAC) return; await a.open(makePdf(brani()), 'b.pdf'); await a.until('Pv.texts.size===2'); await a.key('F7'); await a.said();
+  await a.key('Alt+ArrowRight'); let d = (await a.said(300)).join(' '); ok(/Titolo/.test(d) && !/tornare/.test(d), d);
+  await a.key('Meta+ArrowRight'); ok((await a.said(300)).some(t => /fine riga/.test(t)), 'Cmd+→ non va a fine riga'); await a.key('Meta+ArrowLeft'); ok((await a.said(300)).some(t => /inizio riga/.test(t)), 'Cmd+← non va a inizio riga');
 });
 prova('copia il testo della pagina, copia il paragrafo, seleziona tutto', async a => {
   await a.open(makePdf(brani()), 'b.pdf'); await a.until('Pv.texts.size===2'); await a.eval(`window.copiato=null;navigator.clipboard.writeText=async t=>{window.copiato=t};runCommand('pdCopyPage');return 1`); await a.until('window.copiato'); eq(await a.eval(`window.copiato.split('\\n').length`), 3);

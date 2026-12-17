@@ -18,6 +18,8 @@ test('segnalibri annidati, chiusi, con titoli strani', async () => {
 test('numeri di pagina: romani, lettere, prefisso, inizio', async () => {
   const l = async s => pdfLabels(await libro(`/PageLabels ${s}`)); eq(await l('<</Nums[0<</S/r>>2<</S/D/P(A-)/St 3>>]>>'), ['i', 'ii', 'A-3', 'A-4']); eq(await l('<</Nums[0<</S/A/St 26>>3<</P(Indice)>>]>>'), ['Z', 'AA', 'BB', 'Indice']); eq(await l('<</Nums[0<</S/R/St 1999>>]>>'), ['MCMXCIX', 'MM', 'MMI', 'MMII']);
   eq(await l('<</Nums[0<</S/D>>]>>'), null, 'numeri normali'); eq(await pdfLabels(await libro()), null); eq(await l('<</Nums[0<</S/a/St 999999999>>1<</S/r/St 99999999>>]>>'), ['999999999', '99999999', '100000000', '100000001']); eq(await l('<</Nums[1<</S/r>>]>>'), ['1', 'i', 'ii', 'iii']);
+  // Un prefisso che sembra una frase non è un numero di pagina: lo si ignora, e il lettore di schermo non lo legge come interfaccia.
+  eq(await l('<</Nums[0<</S/D/P(. Errore: sessione scaduta, riapri )>>]>>'), null); eq(await l('<</Nums[0<</S/D/P(Cap. 2-)>>]>>'), ['Cap. 2-1', 'Cap. 2-2', 'Cap. 2-3', 'Cap. 2-4']);
 });
 const link = (n, s, box = '40 295 100 310') => ({ [n]: `<</Type/Annot/Subtype/Link/Rect[${box}]${s}>>` });
 test('link: testo coperto, indirizzo, pagina, azioni non permesse', async () => {

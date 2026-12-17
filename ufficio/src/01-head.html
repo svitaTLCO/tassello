@@ -570,7 +570,7 @@ html[data-mode=impagina]{--accent:#b35500;--accent-strong:#8a4100;--accent-text:
 html[data-theme=dark][data-mode=impagina]{--accent-text:#f5b37a;--accent-soft:#3d2614;--grout:#17110c;--grout-deep:#0d0906}
 html[data-contrast=high][data-mode=impagina]{--accent-text:#5c2b00;--grout:#fff;--grout-deep:#fff}
 html[data-contrast=high][data-theme=dark][data-mode=impagina]{--accent-text:#ffc999;--grout:#000;--grout-deep:#000}
-html:not([data-mode=word]) .w-only,html:is([data-mode=impagina],[data-mode=pdf]) .wx-only,html[data-mode=pdf] .no-d,html:not([data-mode=impagina]) .p-only{display:none!important}
+html:not([data-mode=word]) .w-only,html:is([data-mode=impagina],[data-mode=pdf]) .wx-only,html[data-mode=pdf] .no-d,html:not([data-mode=pdf]) .d-only,html:not([data-mode=impagina]) .p-only{display:none!important}
 .status-page,.status-pdf{display:none}#app.impagina .status-page,#app.pdf .status-pdf{display:block}:is(#app.impagina,#app.pdf) :is(.status-word,.zoom){display:none}
 #pagePane{min-width:0}
 .pg-work{display:flex;flex:1;min-height:0;min-width:0}
@@ -672,7 +672,7 @@ html[data-contrast=high][data-theme=dark][data-mode=pdf]{--accent-text:#e0c8ff;-
 .pdf-thumb{flex-direction:column;justify-content:flex-end;height:176px}.pdf-thumb canvas{box-shadow:0 1px 4px rgba(20,24,34,.35);background:#fff;max-width:100%}
 .pdf-text :is(.pdf-hit,.pdf-box){position:absolute;display:block;cursor:pointer}.pdf-hit:hover{background:rgba(60,120,230,.14)}.pdf-text .pdf-box:focus-visible{outline:2px solid #1d4ed8;background:rgba(60,120,230,.28)}
 .pdf-zoom{display:flex;align-items:center;gap:6px}[data-go]{height:auto;white-space:normal;text-align:left;overflow-wrap:anywhere}
-.pdf-no input{width:5.5ch;height:26px;text-align:right}#pdfZoomInfo{min-width:4.5ch;text-align:center}
+.pdf-no input{width:5.5ch;height:26px;text-align:right}.viewbar#pdfBar{position:relative}#pdfPageNo[aria-invalid=true]{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}#pdfPageErr:empty{display:none}#pdfPageErr{position:absolute;bottom:calc(100% + 4px);left:8px;max-width:calc(100% - 16px);padding:4px 8px;background:var(--surface);color:var(--danger);border:1px solid var(--danger);border-radius:6px;font-size:12px;z-index:5;box-shadow:0 2px 6px rgba(0,0,0,.15)}#pdfZoomInfo{min-width:4.5ch;text-align:center}
 @media (max-height:500px){.pdf-work{flex-direction:column;gap:var(--gap)}.pdf-view{order:0;flex:none;height:max(250px,calc(100dvh - 16px))}.pdf-scroll{min-height:0}}
 @media (max-width:480px){#app.pdf .bar>.doc-tile{min-width:calc(100% - 130px)!important}}
 #app.pdf .save-state{display:none}
