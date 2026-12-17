@@ -164,12 +164,12 @@ prova('tutte le pagine arrivano allo screen reader, senza spostare focus e selez
   await a.until(`Pv.texts.size===60`, 15000); eq(await a.eval(`[document.activeElement.textContent,getSelection().toString().trim(),Pv.page]`), ['Pagina 1', prima, 0]);
   eq(await a.eval(`[...$('pdfPages').children].slice(0,3).map(e=>[e.getAttribute('role'),e.getAttribute('aria-label')])`), [1, 2, 3].map(n => ['group', `Pagina ${n} di 60`])); const { nodes } = await a.send('Accessibility.getFullAXTree'), t = nodes.filter(n => !n.ignored).map(n => n.name?.value || '').join('\n'); for (const n of [1, 30, 60]) ok(t.includes(`Parola${n} `), `la pagina ${n} non arriva allo screen reader`);
 });
-prova('documento lungo: oltre il limite c’è un pulsante per ogni pagina', async a => {
-  const l = Array.from({ length: 260 }, (_, i) => ({ s: riga(40, 250, `Parola${i + 1} della pagina`) })); await a.open(makePdf(pages(l)), 'lungo.pdf'); await a.until(`Pv.texts.size>=200&&!Pv.reading`, 25000); ok(await a.eval(`Pv.texts.size<=203`), 'troppe pagine tenute');
-  eq(await a.eval(`$('pdfPages').children[250].querySelector('button').textContent`), 'Carica il testo della pagina 251'); eq(await a.eval(`$('pdfPages').children[250].querySelector('button').tabIndex`), -1);
+prova('documento lungo: oltre il limite c’è un pulsante nelle pagine vicine e al confine', async a => {
+  const l = Array.from({ length: 260 }, (_, i) => ({ s: riga(40, 250, `Parola${i + 1} della pagina`) })); await a.open(makePdf(pages(l)), 'lungo.pdf'); await a.until(`Pv.texts.size>=200&&!Pv.reading`, 25000); ok(await a.eval(`Pv.texts.size<=203`), 'troppe pagine tenute'); ok(await a.eval(`!!$('pdfPages').children[200].querySelector('.pdf-load')`), 'al confine manca');
+  await a.eval(`pdfGoTo(240);return 1`); await wait(400); eq(await a.eval(`$('pdfPages').children[250].querySelector('button').textContent`), 'Carica il testo della pagina 251'); eq(await a.eval(`$('pdfPages').children[250].querySelector('button').tabIndex`), -1);
   await a.eval(`const b=$('pdfPages').children[250].querySelector('button');b.focus({preventScroll:true});b.click();return 1`); await a.until(`$('pdfPages').children[250].textContent.includes('Parola251')`); eq(await a.eval(QUI), 'Pagina 251 di 260'); ok(await a.eval(`!$('pdfPages').children[250].querySelector('button')`));
   // Andando in giro non si accumulano pagine, e quelle tolte ritrovano il pulsante.
-  for (let p = 255; p > 204; p -= 5) { await a.eval(`pdfGoTo(arg)`, p); await a.until(TESTO, 8000, p); } ok(await a.eval(`Pv.texts.size<=206`), 'troppe pagine tenute'); ok(await a.eval(`[...$('pdfPages').children].every(e=>e.querySelector('.pdf-text,button'))`), 'una pagina senza testo e senza pulsante');
+  for (let p = 255; p > 204; p -= 5) { await a.eval(`pdfGoTo(arg)`, p); await a.until(TESTO, 8000, p); } ok(await a.eval(`Pv.texts.size<=206`), 'troppe pagine tenute'); ok(await a.eval(`const l=[...$('pdfPages').children],has=i=>!!l[i]?.querySelector('.pdf-text');return l.every((e,i)=>e.querySelector('.pdf-text,button')||Math.abs(i-Pv.page)>25&&has(i-1)===has(i)&&has(i+1)===has(i))`), 'una pagina vicina o di confine senza testo e senza pulsante');
 });
 prova('con axe-core nessun difetto A o AA, con tutti i temi', async a => {
   const { AXE } = process.env, fs = await import('node:fs'); if (!AXE || !fs.existsSync(AXE)) { console.log('  axe-core: SALTATA, si indica con AXE=percorso di axe.min.js'); return; } await a.send('Runtime.evaluate', { expression: fs.readFileSync(AXE, 'utf8') });
@@ -336,6 +336,16 @@ prova('copia di molte pagine: si ferma con Esc, e altrimenti arriva tutta', asyn
   const copia = `runCommand('pdSelAll');const ev=new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:new DataTransfer()});Pv.texts.get(0).el.dispatchEvent(ev);return 1`;
   await a.eval(copia); await wait(60); await a.said(); await a.key('Escape'); await wait(500); ok((await a.said(400)).some(t => /Copia interrotta/.test(t)), 'Esc non ferma la copia'); eq(await a.eval(`window.scritto`), null);
   await a.eval(copia); await a.until('window.scritto', 60000); const t = await a.eval(`window.scritto`); ok(t.includes('Pagina 1 riga 0') && t.includes('Pagina 400 riga 59'), 'manca del testo');
+});
+prova('ricerca aperta mentre si scorre tutto: le evidenziazioni non crescono e non trattengono strati tolti', async a => {
+  await a.open(fitte(400, 8), 'f.pdf'); await a.until('Pv.ready'); await a.eval(`openFind();$('findText').value='riga 1';runFind();return 1`); await a.until(`Pv.find&&!Pv.find.busy`, 15000);
+  const giro = async () => { for (let i = 0; i < 400; i += 20) { await a.eval(`pdfGoTo(arg);return 1`, i); await wait(40); } await a.eval(`pdfGoTo(0);return 1`); await wait(300); return a.eval(`const F=Pv.find;return [F.all.size,[...F.done.keys()].filter(t=>!t.el.isConnected).length]`); };
+  const p = await giro(), q = await giro(), r = await giro(); eq([q[1], r[1]], [0, 0], 'strati tolti trattenuti'); ok(r[0] <= p[0] * 1.05 + 50, `evidenziazioni: ${p[0]} → ${q[0]} → ${r[0]}`);
+});
+prova('pagine senza testo caricato: pulsanti solo vicino alla vista, non uno per pagina', async a => {
+  await a.open(fitte(600, 4), 'f.pdf'); await a.until('Pv.full&&!Pv.reading', 15000); await a.eval(`pdfGoTo(450);return 1`); await wait(400);
+  const r = await a.eval(`const l=document.querySelectorAll('.pdf-load'),near=[...Array(20)].map((_,k)=>Pv.page-25+k).filter(i=>i>=0&&!Pv.texts.has(i));return [l.length,near.length,near.every(i=>pdfBoxOf(i).querySelector('.pdf-load'))]`);
+  ok(r[0] <= 120, 'pulsanti: ' + r[0]); ok(r[1] > 0 && r[2], 'vicino alla vista mancano: ' + JSON.stringify(r));
 });
 const posta = () => { const o = pages([{ t: 'Contatti', s: riga(40, 250, 'Sito posta telefono') }]), a = (n, box, s) => { o[n] = `<</Type/Annot/Subtype/Link/Rect[${box}]${s}>>`; };
   a(60, '40 247 70 261', '/A<</S/URI/URI(https://esempio.it/)>>'); a(61, '72 247 110 261', '/A<</S/URI/URI(mailto:noi@esempio.it)>>'); a(62, '112 247 170 261', '/A<</S/URI/URI(tel:+390612345)>>'); o[20] = o[20].replace('/Parent', '/Annots[60 0 R 61 0 R 62 0 R]/Parent'); return makePdf(o); };
@@ -684,7 +694,7 @@ prova('numero di pagina sbagliato: il campo lo dice; si accetta anche 1.234', as
   await a.key('Ctrl+g'); await a.eval(`$('pdfPageNo').value='7';$('pdfScroll').focus();return 1`); ok((await a.said(400)).some(t => /pagina 1234/i.test(t.replace('.', ''))), 'uscendo senza Invio non dice che la pagina è rimasta quella');
 });
 prova('«Carica il testo» prende anche le pagine dopo e non toglie quelle appena lette', async a => {
-  const l = Array.from({ length: 420 }, (_, i) => ({ s: riga(40, 250, `Parola${i + 1} della pagina`) })); await a.open(makePdf(pages(l)), 'lungo.pdf'); await a.until(`Pv.texts.size>=200&&!Pv.reading`, 25000);
+  const l = Array.from({ length: 420 }, (_, i) => ({ s: riga(40, 250, `Parola${i + 1} della pagina`) })); await a.open(makePdf(pages(l)), 'lungo.pdf'); await a.until(`Pv.texts.size>=200&&!Pv.reading`, 25000); await a.eval(`pdfGoTo(290);return 1`); await wait(400);
   await a.eval(`const b=$('pdfPages').children[300].querySelector('button');b.focus({preventScroll:true});b.click();return 1`); await a.until(`Pv.texts.has(349)`, 20000); eq(await a.eval(`[Pv.texts.has(300),Pv.texts.has(325),Pv.texts.size<=206]`), [true, true, true]); ok((await a.said(500)).some(t => /350/.test(t)), 'non dice fin dove è arrivato');
 });
 prova('le informazioni sull’accessibilità parlano anche del PDF', async a => { await a.eval(`runCommand('help');return 1`); await a.until(`!$('modalbg').hidden`); ok(await a.eval(`/In PDF /.test($('dlgBody').textContent)&&/F7/.test($('dlgBody').textContent)`)); });
