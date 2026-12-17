@@ -1,6 +1,6 @@
 # Progetto: la porta per l'agente
 
-17 dicembre 2026. Da approvare: Sandro. Da rivedere: l'agente del progetto Z3.
+17 dicembre 2026. Approvato da Sandro il 17 dicembre 2026; le differenze nate costruendo sono in fondo. Da rivedere: l'agente del progetto Z3.
 Richiesta d'origine: `z3-linux-porting/docs/superpowers/note/2026-12-16-porta-agente-per-review-tassello.md`.
 
 ## Perché
@@ -209,3 +209,20 @@ In `ufficio/prove/porta.mjs`, in Chrome vero con `chrome.mjs`, lanciate da `./pr
 - I nomi interni delle funzioni e dove agganciare `modal`, `download`, `toast` e `announce`.
 - Il formato preciso di `posizione` per ogni app, purché semplice.
 - Quali dialoghi senza campi rendere comandabili per primi, se costano poco.
+
+## Differenze nate costruendo
+
+Il contratto valido è `ufficio/porta-agente.md`. Rispetto a quanto sopra:
+
+- **`scrivi(testo)` in più.** Senza, a voce non si poteva dettare: scrive testo semplice al posto della selezione in
+  Testo, o nella cella attiva in Calcolo.
+- **Valori dei dialoghi:** `esegui(id)` senza valori fa da domanda; `esegui(id, {})` accetta i valori proposti; un
+  campo obbligatorio (proposto vuoto e non detto facoltativo) va sempre dato.
+- **Stato:** al posto di `modificato` c'è `bozza`, lo stato del salvataggio automatico: Tassello non tiene un segno
+  di «modifiche non salvate in un file».
+- **Attesa degli annunci:** 80 ms dopo ogni comando; i 450 ms di Calcolo solo dopo `scrivi`. Gli annunci più tardi
+  vanno a `ascolta`. Aspettare 450 ms dopo ogni comando rendeva lenti i gruppi.
+- **Impagina:** `stato` sì, `leggi` e `seleziona` non ancora.
+- **`apri(blob, nome, valori)`:** i valori servono ai dialoghi dell'apertura (password di un PDF).
+- **Peso:** la porta è 15 KB con i commenti, non 12. Ufficio di prova: 1,82 MB, sotto il limite di 1,85.
+- Una finestra aperta da un comando già finito non si apre e lo si dice con `ascolta`.

@@ -10,7 +10,7 @@ async function start(){applyPrefs();try{document.execCommand('defaultParagraphSe
 function enableInstall(){if(location.protocol==='file:'||!('serviceWorker' in navigator))return;
  document.head.append(Object.assign(document.createElement('link'),{rel:'manifest',href:'manifest.webmanifest'}));
  navigator.serviceWorker.register('sw.js').catch(()=>{})}
-start().then(enableInstall);
+start().then(enableInstall).then(portaAvvia);
 })();
 </script>
 </body></html>
