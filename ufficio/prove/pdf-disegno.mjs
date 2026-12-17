@@ -84,6 +84,7 @@ test('funzione rovinata', async () => eq((await fn('5 0 R', { 5: { d: '/Function
 
 // Testo: un font in cui A (65) è un quadrato 0-500 largo 600.
 const F = '/Font<</F 10 0 R>>', font = { 10: '<</Type/Font/Subtype/TrueType/BaseFont/X/FirstChar 32/Widths[300]/LastChar 32/FontDescriptor 11 0 R/Encoding/WinAnsiEncoding>>', 11: '<</Type/FontDescriptor/Flags 32/MissingWidth 600/FontFile2 12 0 R>>', 12: { s: makeTtf({ glyphs: [null, { c: box(500) }], cmap: [[3, 1, 4, { 65: 1 }]] }) } };
+test('sovrastampa detta anche per le scritte con font incorporato', async () => { const r = await draw('/O gs 0 0 0 1 k .5 0 0 0 k BT /F 50 Tf 10 10 Td (A) Tj ET', { res: F + '/ExtGState<</O<</OP true/op true/OPM 1>>>>', extra: font }); ok(JSON.stringify(r.warnings).includes('sovrastampa'), JSON.stringify(r.warnings)); });
 const write = (s, o = {}) => draw(s, { res: F, extra: { ...font, ...o.extra }, ...o });
 test('testo incorporato', async () => { const c = await write('1 0 0 rg BT /F 100 Tf 20 20 Td (A) Tj ET'); eq(c.p(45, 45), R); eq(c.p(75, 45), W); eq(c.texts, [{ text: 'A', matrix: [100, 0, 0, 100, 20, 20], width: 60 }]); });
 const xs = c => c.fills.map(f => f.m[4]), ys = c => c.fills.map(f => 200 - f.m[5]);

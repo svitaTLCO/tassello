@@ -6,7 +6,7 @@ Prove del 16 e 17 dicembre 2026, tutte in locale su un Mac. Sostituisce l'esito 
 
 | Criterio | Limite | Misurato |
 |---|---|---|
-| Prove automatiche del motore | tutte | 759 su 759, con `./prove.sh` |
+| Prove automatiche del motore | tutte | 760 su 760, con `./prove.sh` |
 | Peso dei sorgenti senza commenti | 270 kB | 267.305 byte |
 | Ufficio intero | 1,75 MB | 1.644.884 byte |
 | File pubblici aperti in Chrome | nessun blocco | 1.132 su 1.132 arrivano in fondo |
