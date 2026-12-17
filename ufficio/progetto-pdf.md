@@ -78,7 +78,7 @@ I sorgenti vanno in `ufficio/src/`, uno per compito, e la build li unisce come o
 | `14h-pdf-view.js` | Interfaccia e comandi | 45 |
 | | **Totale** | **290** |
 
-Ufficio passerebbe da 1,38 a circa 1,67 MB. **Tetto: 1,75 MB.** Se si supera, ci si ferma e si decide che cosa togliere.
+Ufficio passerebbe da 1,38 a circa 1,67 MB. **Tetto: 1,85 MB** (era 1,75; alzato dall'utente il 17 dicembre 2026). Se si supera, ci si ferma e si decide che cosa togliere.
 
 I file da `14` a `14g` non toccano l'interfaccia. Così quasi tutto si prova con node, come `ufficio/prove/misure.mjs`.
 
