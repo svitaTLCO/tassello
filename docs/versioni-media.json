@@ -1,8 +1,13 @@
 {
   "programma": "Tassello Media",
   "file": "tassello-media.html",
-  "ultima": "1.22.0",
+  "ultima": "1.22.1",
   "versioni": [
+    {
+      "versione": "1.22.1",
+      "data": "2026-12-17",
+      "sha256": "41d9b5f3600e1513dee5c4814fe0960c6444c7bf31e93f94bcbb85af0d77d318"
+    },
     {
       "versione": "1.22.0",
       "data": "2026-11-18",
