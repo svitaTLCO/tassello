@@ -59,7 +59,7 @@ function modal(title,body,fields=[],actionLabel='Conferma',opts={}){return new P
  const limits=v=>{for(const x of fields){if(x.type!=='number'||(x.min===undefined&&x.max===undefined))continue;const n=num(v[x.id]),lo=x.min??-Infinity,hi=x.max??Infinity;
   if(!Number.isFinite(n)||n<lo||n>hi)return{msg:`${x.label}: scrivi un numero ${x.min!==undefined&&x.max!==undefined?`da ${fmtNum(lo,lo%1?2:0)} a ${fmtNum(hi,hi%1?2:0)}`:x.min!==undefined?`da ${fmtNum(lo,lo%1?2:0)} in su`:`fino a ${fmtNum(hi,hi%1?2:0)}`}.`,field:x.id}}return null};
  // Con la porta per l'agente la finestra non si apre: i valori arrivano da chi ospita la pagina (15-porta.js).
- if(portaAttiva){portaDialogo(title,body,fields,opts,limits).then(resolve);return}
+ if(portaAttiva){portaDialogo(title,body,fields,opts,limits).then(resolve,e=>{console.warn(e);if(porta)porta.ferma??=portaErrore(e);resolve(null)});return}
  // Il campo sbagliato prende aria-invalid e il messaggio come descrizione; il valore originale di aria-describedby
  // resta in data-desc, così correggendo il campo si torna esattamente com'era.
  const markInvalid=(el,on)=>{if(on){if(el.dataset.desc===undefined)el.dataset.desc=el.getAttribute('aria-describedby')||'';el.setAttribute('aria-invalid','true');

@@ -34,10 +34,10 @@ Nessuna lancia eccezioni: un errore diventa `{esito: 'fallito', motivo}`.
 | `leggi(cosa)` | contenuto, dentro `dati` |
 | `seleziona(dove)` | sposta cursore o selezione |
 | `scrivi(testo)` | scrive testo semplice dove si trova il cursore |
-| `apri(blob, nome, valori?)` | apre un file come «Apri file» |
-| `salva()` | esito con `file: {nome, blob}` |
+| `apri(blob, nome, valori?, {conferme}?)` | apre un file come «Apri file» |
+| `salva({conferme}?)` | esito con `file: {nome, blob}` |
 | `gruppo(nome, passi)` | più comandi in fila |
-| `annullaGruppo()` | torna a prima dell'ultimo gruppo |
+| `annullaGruppo()` | torna a prima dell'ultimo gruppo, se dopo non è cambiato altro |
 | `ascolta(fn)` | `fn(testo)` per gli annunci che arrivano fuori da un comando |
 
 ## L'esito
@@ -82,7 +82,9 @@ Poi `esegui(id, {rows: 2, cols: 4})`:
 - `esegui(id, {})` accetta tutti i valori proposti;
 - un nome che non è un campo dà `rifiutato`;
 - un valore fuori limite o non accettato dal dialogo dà `fallito` con il messaggio del dialogo;
-- un `select` accetta solo uno dei `valore` di `scelte`; un `checkbox` accetta vero o falso.
+- un `select` accetta solo uno dei `valore` di `scelte`; un `checkbox` accetta solo `true` o `false` (non la stringa `'false'`);
+- un `color` accetta solo `#rrggbb`, una data solo `aaaa-mm-gg`, un `range` solo un numero fra `min` e `max`; un oggetto
+  o un elenco al posto di un valore semplice dà `fallito`.
 
 Finestre che non si comandano: quelle con soli bottoni o con un contenuto proprio (in Ufficio per esempio
 «Inserisci funzione», «Gestione nomi», «Nuovo da modello», «Elementi», «Fonti collegate»). Danno `rifiutato`
@@ -169,7 +171,10 @@ in Calcolo scrive nella cella attiva come se lo si digitasse: un testo che comin
 ## File
 
 - `apri(blob, nome)`: il nome decide il tipo (`.docx`, `.xlsx`, `.csv`, `.json`, `.pdf`…), il PDF si riconosce anche
-  dal contenuto. Torna `riuscito` quando il documento è aperto (per il PDF, quando la prima pagina è pronta).
+  dal contenuto. Torna `riuscito` quando il documento è aperto (per il PDF, quando la prima pagina è pronta), anche
+  se il titolo scritto dentro il file (un progetto `.json`) è diverso dal nome. Se l'apertura chiede una conferma
+  (per esempio un progetto di Impagina sopra pagine piene) risponde `serve-conferma`: si richiama con
+  `{conferme: [testo]}` come quarto argomento.
   Un PDF con password risponde `servono-valori`: si richiama `apri(blob, nome, {campo: 'password'})` con l'id del
   campo ricevuto (caso non ancora coperto dalle prove).
 - `salva()`: in Testo un DOCX, in Calcolo un XLSX, in Impagina il progetto, in PDF la copia del documento.
@@ -184,7 +189,9 @@ gruppo('prepara la lettera', [['formatH1'], ['insertTable', {rows: 2, cols: 3}],
 
 I passi vanno in fila; il primo che non riesce ferma il gruppo e il suo esito torna con `passo`. Prima di
 cominciare Tassello salva una copia completa del lavoro: `annullaGruppo()` la rimette, anche se il gruppo si è
-fermato a metà. Vale solo per l'ultimo gruppo; una seconda chiamata dà `rifiutato`. Dopo `annullaGruppo()` le
+fermato a metà. Vale solo per l'ultimo gruppo e solo se dopo il gruppo il lavoro non è cambiato (un altro comando,
+`scrivi`, `apri` o una modifica fatta a mano): altrimenti dà `rifiutato` e non tocca niente, perché tornare indietro
+perderebbe quel lavoro. Una seconda chiamata dà `rifiutato`. Dopo `annullaGruppo()` le
 cronologie di annullamento delle app ripartono da capo. I PDF aperti non fanno parte della copia.
 
 ## Annunci

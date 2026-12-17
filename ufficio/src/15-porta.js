@@ -41,9 +41,14 @@ async function portaDialogo(title,body,fields,opts,limits){const P=porta,nome='�
  if(!V)return serve();
  const extra=Object.keys(V).filter(k=>!fields.some(x=>x.id===k));if(extra.length){P.ferma={esito:'rifiutato',motivo:`Valori che la finestra ${nome} non ha: ${extra.join(', ')}`,titolo:title,campi};return null}
  const manca=campi.filter(c=>c.obbligatorio&&!Object.hasOwn(V,c.id));if(manca.length)return serve('Manca: '+manca.map(c=>c.etichetta).join(', '));
- const v={};for(const x of fields){const has=Object.hasOwn(V,x.id);v[x.id]=x.type==='checkbox'?!!(has?V[x.id]:x.value):String((has?V[x.id]:x.value)??'')}
+ // I valori passano gli stessi controlli dei campi del browser: un colore è #rrggbb, una casella vero o falso, una data aaaa-mm-gg.
+ const no=m=>{P.ferma={esito:'fallito',motivo:m,titolo:title};return null},v={};
+ for(const x of fields){const has=Object.hasOwn(V,x.id),w=has?V[x.id]:x.value;if(x.type==='checkbox'){if(has&&typeof w!=='boolean')return no(`${x.label}: vero o falso`);v[x.id]=!!w;continue}
+  if(w!==null&&typeof w==='object')return no(`${x.label}: serve un valore semplice`);const t=String(w??'');
+  if(x.type==='color'&&!/^#[0-9a-f]{6}$/i.test(t))return no(`${x.label}: un colore nella forma #rrggbb`);if(x.type==='date'&&t&&!/^\d{4}-\d{2}-\d{2}$/.test(t))return no(`${x.label}: una data nella forma aaaa-mm-gg`);
+  if(x.type==='range'&&!(t!==''&&Number.isFinite(+t)&&!(+t<x.min)&&!(+t>x.max)))return no(`${x.label}: un numero da ${x.min} a ${x.max}`);v[x.id]=x.type==='color'?t.toLowerCase():t}
  for(const c of campi)if(c.scelte&&!c.scelte.some(s=>String(s.valore)===v[c.id])){P.ferma={esito:'fallito',motivo:`${c.etichetta}: scegli fra ${c.scelte.map(s=>s.valore).join(', ')}`,titolo:title};return null}
- const bad=await opts.validate?.(v)||limits(v);if(bad){P.ferma={esito:'fallito',motivo:typeof bad==='string'?bad:bad.msg,titolo:title};return null}
+ let bad;try{bad=await opts.validate?.(v)||limits(v)}catch(e){console.warn(e);P.ferma=portaErrore(e);return null}if(bad){P.ferma={esito:'fallito',motivo:typeof bad==='string'?bad:bad.msg,titolo:title};return null}
  return v}
 // Una conferma passa solo se l'ospite l'ha già fatta confermare con lo stesso testo; altrimenti il comando si ferma e la chiede.
 function portaConferma(msg){msg=String(msg);const P=porta;if(!P){portaDetto(`Conferma non data: ${msg}`);return false}if(P.ferma)return false;if(P.conferme.includes(msg))return true;P.ferma={esito:'serve-conferma',conferma:msg};return false}
@@ -94,24 +99,33 @@ function portaSeleziona(dove){try{
 // Scrive testo semplice: in Testo al posto della selezione, come se si digitasse; in Calcolo nella cella scelta.
 function portaScrivi(testo){testo=String(testo??'');
  // In Calcolo l'annuncio del risultato parte 400 ms dopo la scrittura: lo si aspetta.
- if(isCalc())return portaCorri({},[],()=>{commitValue(state.sel.r,state.sel.c,testo)},450);
+ if(isCalc())return portaCorri({},[],()=>{finishCell(false,false);commitValue(state.sel.r,state.sel.c,testo)},450);
  if(!isWord())return {esito:'rifiutato',motivo:'In '+appName()+' non si scrive'};if(reading||formMode)return {esito:'rifiutato',motivo:'Il documento è in lettura o in compilazione'};
  restoreWordFocus();wordHistPush();document.execCommand('insertText',false,testo);wordSelectionSave();return {esito:'riuscito'}}
 
 // valori servono ai dialoghi dell'apertura, come la password di un PDF.
-async function portaApriFile(blob,nome,valori){if(!(blob instanceof Blob))return {esito:'rifiutato',motivo:'Serve un Blob'};nome=String(nome||'Documento');const base=nome.replace(/\.[^.]+$/,''),f=new File([blob],nome,{type:blob.type});
- return portaCorri(valori??{},[],async()=>{const seq=Pv.seq;await openFile(f);if(Pv.seq!==seq)for(let t=0;t<300&&Pv.seq!==seq&&!(Pv.ready&&isPdf());t++)await portaAspetta(50);
-  return currentTitle()===base&&(!isPdf()||Pv.ready)?{esito:'riuscito'}:{esito:'fallito',motivo:'Il file non si è aperto'}})}
-async function portaSalva(){const r=await portaUno(isPdf()?'pdCopy':isPage()?'pgSave':'save');const file=r.file?.[0];
+// L'esito viene dall'apertura stessa, non dal titolo: un progetto porta con sé il suo.
+async function portaApriFile(blob,nome,valori,opt){if(!(blob instanceof Blob))return {esito:'rifiutato',motivo:'Serve un Blob'};nome=String(nome||'Documento');const f=new File([blob],nome,{type:blob.type});let pdf=false;
+ const r=await portaCorri(valori??{},opt?.conferme,async()=>{const no={esito:'fallito',motivo:'Il file non si è aperto'};
+  if(await pdfIsFile(f)){pdf=true;return await pdfOpenFile(f)===true?null:no}
+  if(isPage()){const prima=JSON.stringify(Pg.p);await openFile(f);return JSON.stringify(Pg.p)!==prima?null:no}
+  $('statusText').textContent='';await openFile(f);return /^Aperto/.test($('statusText').textContent)?null:no});
+ // Il disegno del PDF si aspetta fuori dalla chiamata: intanto altri annunci e file non vanno a chi ospita come se fossero dell'apertura.
+ if(pdf&&r.esito==='riuscito')for(let t=0;t<300&&!(Pv.ready&&isPdf());t++)await portaAspetta(50);return r}
+async function portaSalva(opt){const r=await portaUno(isPdf()?'pdCopy':isPage()?'pgSave':'save',undefined,opt);const file=r.file?.[0];
  return r.esito==='riuscito'&&!file?{...r,esito:'fallito',motivo:'Nessun file prodotto'}:{...r,file}}
 
 // Un gruppo: prima una copia di tutto il lavoro (le cronologie delle app hanno un limite che un gruppo lungo supera).
 async function portaGruppoCorri(nome,passi){if(!Array.isArray(passi)||!passi.length)return {esito:'rifiutato',motivo:'Servono dei passi: [[id, valori], …]'};
- portaGruppo={nome:String(nome||'gruppo'),s:snapshot(),pg:Pg.p?structuredClone(Pg.p):null};const detti=[],file=[];
+ const g=portaGruppo={nome:String(nome||'gruppo'),s:structuredClone(snapshot()),pg:Pg.p?structuredClone(Pg.p):null,fine:null},fine=r=>{g.fine=portaImpronta();return r};const detti=[],file=[];
  for(let i=0;i<passi.length;i++){const [id,valori,opt]=Array.isArray(passi[i])?passi[i]:[passi[i]],r=await portaUno(id,valori,opt);detti.push(...r.detti);if(r.file)file.push(...r.file);
-  if(r.esito!=='riuscito')return {...r,passo:i+1,detti,...(file.length?{file}:{})}}
- return {esito:'riuscito',detti,...(file.length?{file}:{})}}
+  if(r.esito!=='riuscito')return fine({...r,passo:i+1,detti,...(file.length?{file}:{})})}
+ return fine({esito:'riuscito',detti,...(file.length?{file}:{})})}
+// Il lavoro com'è adesso, per sapere se dopo il gruppo è cambiato qualcosa.
+const portaImpronta=()=>JSON.stringify(snapshot())+(Pg.p?JSON.stringify(Pg.p):'');
 function portaAnnullaGruppo(){const g=portaGruppo;if(!g)return {esito:'rifiutato',motivo:'Nessun gruppo da annullare'};portaGruppo=null;
+ // Dopo il gruppo è cambiato altro: tornare indietro lo perderebbe. Resta Annulla delle app.
+ if(g.fine!==portaImpronta())return {esito:'rifiutato',motivo:`Dopo il gruppo «${g.nome}» il lavoro è cambiato: il gruppo non si annulla più`};
  try{loadProject(g.s,true);if(g.pg&&JSON.stringify(g.pg)!==JSON.stringify(Pg.p))pgUseNew(g.pg,'Annulla '+g.nome);schedulePersist();return {esito:'riuscito',motivo:`Annullato il gruppo «${g.nome}»`}}catch(e){return portaErrore(e)}}
 
 function portaAvvia(){const ospite=window.tasselloOspite;if(typeof ospite!=='function')return;try{delete window.tasselloOspite}catch(e){}
