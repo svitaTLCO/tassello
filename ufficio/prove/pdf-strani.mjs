@@ -7,14 +7,44 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { load, test, eq, ok, run } from './pdf-base.mjs';
 import { makeCanvas, makePath, rgb } from './contesto-finto.mjs';
-const M = load(['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js']);
+const M = load(['14-pdf-core.js', '14b-pdf-filters.js', '14c-pdf-fonts.js', '14d-pdf-render.js', '14e-pdf-images.js', '14f-pdf-color.js']);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdf-strani-')); process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 execFileSync(process.execPath, [fileURLToPath(new URL('pdf-strani/genera.mjs', import.meta.url)), dir]);
 const { tolleranza, casi } = JSON.parse(fs.readFileSync(path.join(dir, 'elenco.json'), 'utf8'));
 // Questi avvisi dicono che il file è stato riparato senza perdere niente: non contano come perdita.
-const NOTE = /^(file-riparato|font-sostituito|annotazioni)$/;
+const NOTE = /^(file-riparato|font-sostituito|annotazioni|profilo-illeggibile)$/;
 // Qui il motore avvisa e lo studio no: una lettera senza testo noto e un pezzo di pagina mancante si dicono sempre.
-const DICE = { 'cid-mappa-corta.pdf': 'testo-non-leggibile', 'contenuti-spezzati.pdf': 'contenuto-mancante' };
+// Per ogni caso conta l'avviso giusto, non uno qualsiasi.
+const DICE = { 'q-mezzo-milione.pdf': 'annidamento',
+  'xref-flusso-rovinato.pdf': 'file-riparato',
+  'xref-flusso-w-assurdo.pdf': 'file-riparato',
+  'oggetti-mancanti.pdf': 'risorsa-mancante',
+  'troncato-senza-trailer.pdf': 'file-riparato',
+  'pagine-circolari.pdf': 'pagine-circolari',
+  'pagina-mancante.pdf': 'file-riparato,pagina-mancante',
+  'flate-troncato.pdf': 'flusso-troncato',
+  'predittore-righe-mancanti.pdf': 'immagine-incompleta',
+  'ccitt-troncato.pdf': 'immagine-incompleta',
+  'jpeg-troncato.pdf': 'immagine-incompleta',
+  'immagine-dati-corti.pdf': 'immagine-incompleta',
+  'tt-tabelle-mancanti.pdf': 'font-incompleto',
+  'tt-composto-circolare.pdf': 'glifo-illeggibile',
+  'font-file-vuoto.pdf': 'font-illeggibile',
+  'cid-senza-tounicode.pdf': 'testo-non-leggibile',
+  'type3-ricorsivo.pdf': 'annidamento',
+  'operatore-sconosciuto.pdf': 'operatore-sconosciuto',
+  'argomenti-mancanti.pdf': 'argomenti-mancanti',
+  'form-ricorsivo.pdf': 'annidamento',
+  'spazio-colore-ignoto.pdf': 'colore-sconosciuto',
+  'sfumatura-senza-funzione.pdf': 'sfumatura-saltata',
+  'font-mai-impostato.pdf': 'testo-senza-font',
+  'bomba-flate.pdf': 'flusso-troppo-grande',
+  'immagine-smisurata.pdf': 'immagine-troppo-grande',
+  'pagina-smisurata.pdf': 'pagina-ridotta',
+  'array-annidati.pdf': 'oggetto-illeggibile,operatore-sconosciuto',
+  'cid-mappa-corta.pdf': 'testo-non-leggibile',
+  'contenuti-spezzati.pdf': 'contenuto-mancante',
+};
 for (const k of casi) {
   if (process.env.NOME && !k.file.includes(process.env.NOME)) continue;
   test(`${k.file}: ${k.difetto}`, async () => {
@@ -27,7 +57,7 @@ for (const k of casi) {
     for (const n of new Set([1, ...(want.pixel || []).map(p => p.pagina)])) seen.set(n, await draw(n));
     if (!jpeg && k.tappa === 1) for (const p of want.pixel || []) { const c = seen.get(p.pagina), got = rgb(c.pixel(p.x, c.h - p.y)); ok(got.every((v, i) => Math.abs(v - p.colore[i]) <= Math.max(tolleranza, 3)), `punto ${p.x},${p.y} di pagina ${p.pagina}: atteso ${p.colore}, ottenuto ${got} [${doc.warnings.map(w => w.code)}]`); }
     if (want.testo) eq(seen.get(1).r.texts.map(t => t.text).join(''), want.testo);
-    const all = doc.warnings.map(w => w.code), lost = all.filter(c => !NOTE.test(c)); if (DICE[k.file]) eq(lost, [DICE[k.file]]); else if (k.tappa === 1) eq(['avviso', want.avviso ? !!all.length : !lost.length, ...all], ['avviso', true, ...all]);
+    const all = doc.warnings.map(w => w.code), lost = all.filter(c => !NOTE.test(c)); if (DICE[k.file]) eq([...new Set(all)], DICE[k.file].split(',')); else if (k.tappa === 1) eq([want.avviso, lost], [false, []]);
   });
 }
 await run('Strani');

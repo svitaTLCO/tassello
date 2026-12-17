@@ -12,9 +12,10 @@ export class Path {
   lineTo(x, y) { this.log.push(['L', x, y]); this.last().p.push([x, y]); }
   bezierCurveTo(a, b, c, d, e, f) { this.log.push(['C', a, b, c, d, e, f]); const s = this.last(), [x, y] = s.p.at(-1); for (let i = 1; i <= 12; i++) { const t = i / 12, u = 1 - t; s.p.push([u * u * u * x + 3 * u * u * t * a + 3 * u * t * t * c + t * t * t * e, u * u * u * y + 3 * u * u * t * b + 3 * u * t * t * d + t * t * t * f]); } }
   rect(x, y, w, h) { this.log.push(['R', x, y, w, h]); this.subs.push({ p: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], closed: true }); }
+  addPath(p, m) { const t = m ? [m.a, m.b, m.c, m.d, m.e, m.f] : [1, 0, 0, 1, 0, 0]; if (!finite(t)) throw Error('addPath non finito'); for (const q of p.subs) this.subs.push({ p: q.p.map(([x, y]) => at(t, x, y)), closed: q.closed }); this.log.push(['P', ...t]); }
   closePath() { this.log.push(['Z']); if (this.subs.length) this.subs.at(-1).closed = true; }
   has(x, y, rule) { let n = 0; for (const { p } of this.subs) for (let i = 0; i < p.length; i++) { const [ax, ay] = p[i], [bx, by] = p[(i + 1) % p.length]; if (ay <= y !== by <= y && x < ax + (y - ay) / (by - ay) * (bx - ax)) n += rule === 'evenodd' || by > ay ? 1 : -1; } return rule === 'evenodd' ? n % 2 === 1 : n !== 0; }
-  near(x, y, r) { for (const { p, closed } of this.subs) for (let i = 0; i + (closed ? 0 : 1) < p.length; i++) { const [ax, ay] = p[i], [bx, by] = p[(i + 1) % p.length], dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = l ? ((x - ax) * dx + (y - ay) * dy) / l : 0; if (t < 0 || t > 1) continue; if (Math.hypot(x - ax - t * dx, y - ay - t * dy) <= r) return true; } return false; }
+  near(x, y, r, cap = 'butt') { for (const { p, closed } of this.subs) for (let i = 0; i + (closed ? 0 : 1) < p.length; i++) { const [ax, ay] = p[i], [bx, by] = p[(i + 1) % p.length], dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = ((x - ax) * dx + (y - ay) * dy) / l; if (!l) continue; if (t < 0 || t > 1) { if (closed || cap === 'butt' || !l) continue; const e = t < 0 ? i === 0 : i === p.length - 2; if (!e) continue; const along = (t < 0 ? -t : t - 1) * Math.sqrt(l), off = Math.hypot(x - ax - t * dx, y - ay - t * dy); if (cap === 'round' ? Math.hypot(along, off) <= r : along <= r && off <= r) return true; continue; } if (Math.hypot(x - ax - t * dx, y - ay - t * dy) <= r) return true; } return false; }
 }
 const color = s => { if (Array.isArray(s)) return s; const m = /^rgba?\(([^)]+)\)$/.exec(s); if (m) { const v = m[1].split(',').map(Number); return [v[0], v[1], v[2], v[3] ?? 1]; } const h = /^#(..)(..)(..)$/.exec(s); if (h) return [...h.slice(1).map(x => parseInt(x, 16)), 1]; throw Error('colore non previsto: ' + s); };
 class Gradient {
@@ -33,6 +34,7 @@ const CLEAR = [0, 0, 0, 0], BL = { multiply: (b, s) => b * s, screen: (b, s) => 
 function over(dst, src, op) {
   const [as, ad] = [src[3], dst[3]];
   if (op === 'copy') return src; if (op === 'destination-in') return [dst[0], dst[1], dst[2], ad * as]; if (op === 'destination-out') return [dst[0], dst[1], dst[2], ad * (1 - as)]; if (op === 'source-in') return [src[0], src[1], src[2], as * ad];
+  if (op === 'lighter') { const a = Math.min(1, as + ad); return a ? [0, 1, 2].map(i => Math.min(255, (src[i] * as + dst[i] * ad) / a)).concat(a) : CLEAR; }
   if (op === 'destination-over') return over(src, dst, 'source-over');
   const f = BL[op], a = as + ad * (1 - as); if (!a) return CLEAR;
   return [0, 1, 2].map(i => { const s = src[i] / 255, d = dst[i] / 255, m = f ? (1 - ad) * s + ad * f(d, s) : s; return (as * m + ad * d * (1 - as)) / a * 255; }).concat(a);
@@ -51,7 +53,7 @@ class Ctx {
   clip(p, rule) { if (!(p instanceof Path)) throw Error('clip senza tracciato'); const i = inv(this.s.m); this.s.clips = [...this.s.clips, (x, y) => !!i && p.has(...at(i, x, y), rule)]; }
   shape(p, has, style) { const i = inv(this.s.m); if (i) this.put({ has: (x, y) => has(...at(i, x, y)), color: this.paint(style, i) }); }
   fill(p, rule = 'nonzero') { if (!(p instanceof Path)) throw Error('fill senza tracciato'); const s = this.s; this.fills.push({ path: p.log, rule, m: s.m, color: s.fillStyle, alpha: s.globalAlpha, op: s.globalCompositeOperation }); this.shape(p, (x, y) => p.has(x, y, rule), s.fillStyle); }
-  stroke(p) { if (!(p instanceof Path)) throw Error('stroke senza tracciato'); const s = this.s; this.strokes.push({ path: p.log, m: s.m, color: s.strokeStyle, width: s.lineWidth, dash: s.dash, offset: s.lineDashOffset, cap: s.lineCap, join: s.lineJoin, miter: s.miterLimit }); const r = s.lineWidth / 2; this.shape(p, (x, y) => p.near(x, y, r), s.strokeStyle); }
+  stroke(p) { if (!(p instanceof Path)) throw Error('stroke senza tracciato'); const s = this.s; this.strokes.push({ path: p.log, m: s.m, color: s.strokeStyle, width: s.lineWidth, dash: s.dash, offset: s.lineDashOffset, cap: s.lineCap, join: s.lineJoin, miter: s.miterLimit }); const r = s.lineWidth / 2; this.shape(p, (x, y) => p.near(x, y, r, s.lineCap), s.strokeStyle); }
   fillRect(x, y, w, h) { if (!finite([x, y, w, h])) throw Error('fillRect non finito'); this.rects.push({ r: [x, y, w, h], color: this.s.fillStyle }); const p = new Path(); p.rect(x, y, w, h); this.shape(p, (u, v) => p.has(u, v), this.s.fillStyle); }
   clearRect(x, y, w, h) { const p = new Path(); p.rect(x, y, w, h); const i = inv(this.s.m); this.ops.push({ alpha: 1, op: 'destination-out', clips: this.s.clips, has: (u, v) => p.has(...at(i, u, v)), color: () => [0, 0, 0, 1] }); }
   measureText(t) { return { width: [...t].length * parseFloat(/([\d.]+)px/.exec(this.s.font)[1]) * .5 }; }
@@ -63,7 +65,7 @@ class Ctx {
     const [sx, sy, sw, sh, dx, dy, dw, dh] = a.length === 8 ? a : a.length === 4 ? [0, 0, img.width, img.height, ...a] : [0, 0, img.width, img.height, a[0], a[1], img.width, img.height], i = inv(this.s.m);
     // L'immagine com'è adesso: i disegni successivi sulla sorgente non contano.
     const ops = img.ctx?.ops.slice(), px = ops ? (x, y) => img.ctx.pixelOf(ops, x, y) : (x, y) => img.at(x, y);
-    this.images.push({ img, m: this.s.m, args: a, smooth: this.s.imageSmoothingEnabled }); if (!i) return;
+    this.images.push({ img, m: this.s.m, args: a, smooth: this.s.imageSmoothingEnabled, quality: this.s.imageSmoothingQuality }); if (!i) return;
     const uv = (x, y) => { const [u, v] = at(i, x, y); return [(u - dx) / dw * sw + sx, (v - dy) / dh * sh + sy]; };
     this.put({ has: (x, y) => { const [u, v] = uv(x, y); return u >= sx && v >= sy && u < sx + sw && v < sy + sh; }, color: (x, y) => px(...uv(x, y)) });
   }
