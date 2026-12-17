@@ -98,7 +98,7 @@ function dlgNums(spec){return v=>{const S=typeof spec==='function'?spec(v):spec,
   if(s===''||!Number.isFinite(n)||o.int&&!Number.isInteger(n)||n<lo||n>hi)return {field:id,msg:`${name}: ${bad?'quello che hai scritto non è un numero':s===''?'manca il valore':`«${s}» non va bene`}. Scrivi ${o.int?'un numero intero':'un numero'} da ${f(lo)} a ${f(hi)}${o.unit?' '+o.unit:''}${o.empty?', oppure lascia vuoto':''}.`}}return null}}
 const overlayOpen=()=>!$('modalbg').hidden||!$('palettebg').hidden||!$('filepanel').hidden||!$('menu').hidden;
 const tip=$('tip');let tipTimer;
-function showTip(el){const t=el.dataset.tip;if(!t||!el.isConnected)return;tip.textContent=t;tip.hidden=false;const r=el.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;let x=Math.min(innerWidth-w-6,Math.max(6,r.left+r.width/2-w/2)),y=r.bottom+6;if(y+h>innerHeight-4)y=r.top-h-6;tip.style.left=x+'px';tip.style.top=y+'px'}
+function showTip(el){const t=el.dataset.tip;if(!t||!el.isConnected)return;tip.textContent=macKeys(t);tip.hidden=false;const r=el.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;let x=Math.min(innerWidth-w-6,Math.max(6,r.left+r.width/2-w/2)),y=r.bottom+6;if(y+h>innerHeight-4)y=r.top-h-6;tip.style.left=x+'px';tip.style.top=y+'px'}
 function hideTip(){clearTimeout(tipTimer);tip.hidden=true}
 const prefs={theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light',contrast:matchMedia('(prefers-contrast: more)').matches};
 // Preferenze di tema e contrasto; quelle salvate con il vecchio nome del programma vengono riprese.

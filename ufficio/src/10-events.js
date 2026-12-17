@@ -1,5 +1,6 @@
 // Scorciatoie globali: intercettate in cattura, prima dei gestori dei singoli controlli.
 window.addEventListener('keydown',e=>{if(e.isComposing||overlayOpen())return;const ctx=focusContext();if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key==='/'){e.preventDefault();runCommand('shortcuts');return}if(e.key==='F5'&&isCalc()&&ctx==='grid'&&!e.ctrlKey&&!e.shiftKey){e.preventDefault();runCommand('goto');return}const c=findShortcut(e,ctx);if(!c)return;e.preventDefault();e.stopPropagation();runCommand(c.id)},true);
+if(MAC)for(const e of $$('[aria-keyshortcuts]'))e.setAttribute('aria-keyshortcuts',macAria(e.getAttribute('aria-keyshortcuts')));
 $('skipDoc').onclick=e=>{e.preventDefault();focusDocument()};
 $('skipTools').onclick=e=>{e.preventDefault();(toolItems()[toolFocus]||$('fileBtn')).focus()};
 // Barra

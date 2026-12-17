@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const LUOGHI = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', 'C:/Program Files/Google/Chrome/Application/chrome.exe'];
 export const chrome = LUOGHI.find(p => p && fs.existsSync(p));
-const KEYS = { Enter: 13, Escape: 27, Tab: 9, PageDown: 34, PageUp: 33, Home: 36, End: 35, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, F6: 117, F3: 114, ' ': 32, Backspace: 8 };
+const KEYS = { Enter: 13, Escape: 27, Tab: 9, PageDown: 34, PageUp: 33, Home: 36, End: 35, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, F6: 117, F7: 118, F3: 114, ' ': 32, Backspace: 8 };
 export const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // Costruisce una copia di prova. I nomi del programma stanno dentro una funzione: qui diventano leggibili da window.T.

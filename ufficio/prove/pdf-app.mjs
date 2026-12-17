@@ -365,6 +365,60 @@ prova('una curva che esce di molto dal foglio si vede dove deve', async a => {
   const at = (x, y) => a.eval(`const c=document.querySelector('#pdfPages canvas'),k=c.width/300;return [...c.getContext('2d').getImageData(${x}*k,(400-${y})*k,1,1).data].slice(0,3)`);
   eq(await at(155, 250), [255, 0, 0]); eq(await at(155, 60), [255, 255, 255]); eq(await at(280, 250), [255, 255, 255]); eq(await at(100, 20), [0, 0, 255]); eq(await at(40, 380), [0, 0, 255]); eq(await at(55, 200), [255, 255, 255]);
 });
+// Accessibilità: rilievi della revisione.
+prova('cursore nel testo: si sceglie e si copia con la sola tastiera', async a => {
+  await a.open(makePdf(brani()), 'b.pdf'); await a.until('Pv.texts.size===2'); await a.said(); await a.key('F7'); ok((await a.said(300)).some(t => /cursore nel testo/i.test(t)), 'non lo dice'); ok(await a.eval(`const c=document.querySelector('.pdf-caret')?.getBoundingClientRect(),s=$('pdfScroll').getBoundingClientRect();return c&&c.height>8&&c.left>s.left&&c.top>s.top&&c.bottom<s.bottom`), 'il cursore non si vede');
+  await a.key('Ctrl+Maiusc+ArrowRight'); eq(await a.eval(`getSelection().toString().trim()`), 'Titolo'); eq(await a.eval(COPIA), 'Titolo'); ok((await a.said(300)).some(t => /Titolo/.test(t)), 'non legge la parola');
+  await a.key('ArrowDown');
+  await a.key('Home'); await a.key('Maiusc+End'); eq(await a.eval(COPIA), 'Questa riga arriva quasi fino al bordo e la pa'); await a.key('ArrowDown'); await a.key('Home'); await a.key('Maiusc+ArrowRight'); await a.key('Maiusc+ArrowRight'); eq(await a.eval(COPIA), 'ro'); await a.key('Maiusc+ArrowLeft'); eq(await a.eval(COPIA), 'r');
+  // Oltre l'ultima riga si passa alla pagina dopo, e indietro.
+  await a.key('End'); for (let i = 0; i < 4; i++) await a.key('ArrowDown'); await a.until(`Pv.page===1||pdfPageOfNode(Pv.caret.node)===1`); await a.key('Escape'); eq(await a.eval(`[!!Pv.caret,!!document.querySelector('.pdf-caret')]`), [false, false]); await a.key('ArrowRight'); eq(await a.eval(`!!Pv.caret`), false);
+});
+prova('copia il testo della pagina, copia il paragrafo, seleziona tutto', async a => {
+  await a.open(makePdf(brani()), 'b.pdf'); await a.until('Pv.texts.size===2'); await a.eval(`window.copiato=null;navigator.clipboard.writeText=async t=>{window.copiato=t};runCommand('pdCopyPage');return 1`); await a.until('window.copiato'); eq(await a.eval(`window.copiato.split('\\n').length`), 3);
+  await a.eval(`window.copiato=null;const p=Pv.texts.get(0).leaves[2];p.tabIndex=-1;p.focus();runCommand('pdCopyPar');return 1`); await a.until('window.copiato'); eq(await a.eval('window.copiato'), 'Secondo paragrafo della pagina.'); await a.eval(`runCommand('pdSelAll')`); ok((await a.eval(COPIA)).endsWith('Testo della pagina due.'));
+});
+prova('il titolo dopo e quello prima partono da dove si sta leggendo, anche con due pagine in vista', async a => {
+  const l = ['Uno', 'Due', 'Tre', 'Quattro'].map(t => ({ t, box: '0 0 300 150', s: '' })), o = pages(l); for (let i = 0; i < 4; i++) o[21 + i * 2] = { s: `BT /F 24 Tf 20 110 Td (${l[i].t}) Tj ET ${riga(20, 70, 'Testo normale della pagina, abbastanza lungo')}${riga(20, 50, 'e ancora una riga di testo normale')}` };
+  await a.open(makePdf(o), 't.pdf'); await a.until('Pv.texts.size===4'); const qui = `document.activeElement.textContent`; for (const t of ['Uno', 'Due', 'Tre', 'Quattro']) { await a.key('Alt+Maiusc+PageDown'); await wait(60); eq(await a.eval(qui), t); } for (const t of ['Tre', 'Due', 'Uno']) { await a.key('Alt+Maiusc+PageUp'); await wait(60); eq(await a.eval(qui), t); }
+  await a.eval(`const p=Pv.texts.get(1).leaves[1];p.tabIndex=-1;p.focus();return 1`); await a.key('Alt+Maiusc+PageUp'); await wait(60); eq(await a.eval(qui), 'Due');
+});
+prova('il focus su titoli, paragrafi e link si vede', async a => {
+  await a.open(makePdf(brani()), 'b.pdf'); await a.until('Pv.texts.size===2'); await a.key('Alt+Maiusc+PageDown'); await wait(80);
+  const r = await a.eval(`const r=document.querySelector('.pdf-ring')?.getBoundingClientRect(),b=Pv.texts.get(0).bits[0].span.getBoundingClientRect();return r&&[r.left<=b.left&&r.right>=b.right-2,r.top<=b.top+4&&r.bottom>=b.bottom-6,r.height<80]`); eq(r, [true, true, true]); await a.eval(`$('pdfScroll').focus()`); eq(await a.eval(`!!document.querySelector('.pdf-ring')`), false);
+});
+prova('colori forzati: il testo trasparente non copre la pagina e la scelta si vede', async a => {
+  await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] }); await a.open(makePdf(brani()), 'b.pdf'); await a.until('Pv.texts.size===2'); eq(await a.eval(`const b=Pv.texts.get(0).bits[0].span,c=getComputedStyle(b);return [c.color,c.backgroundColor]`), ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+});
+prova('contorno della pagina e scelta: contrasto sufficiente in ogni tema', async a => {
+  await a.open(makePdf(brani()), 'b.pdf'); await a.until('Pv.texts.size===2');
+  for (const [theme, contrast] of [['light', false], ['dark', false], ['light', true], ['dark', true]]) { const r = await a.eval(`prefs.theme=arg[0];prefs.contrast=arg[1];applyPrefs();await new Promise(r=>setTimeout(r,250));const x=document.createElement('canvas').getContext('2d',{willReadFrequently:true}),rgb=(c,on='#fff')=>{x.fillStyle=on;x.fillRect(0,0,1,1);x.fillStyle=c;x.fillRect(0,0,1,1);return [...x.getImageData(0,0,1,1).data].slice(0,3)},L=c=>{const [r,g,b]=c.map(v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b},C=(a,b)=>{a=L(a);b=L(b);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)};$('pdfPages').firstChild.focus();const ring=getComputedStyle($('pdfPages').firstChild),bg=getComputedStyle(document.querySelector('.pdf-view')).backgroundColor,sel=getComputedStyle(Pv.texts.get(0).bits[0].span,'::selection').backgroundColor;return [C(rgb(ring.outlineColor),rgb(bg)),C(rgb(sel),[255,255,255]),C(rgb(sel,'#000'),rgb(sel))]`, [theme, contrast]);
+    ok(r[0] >= 3, `${theme} ${contrast}: contorno ${r[0].toFixed(2)}`); ok(r[1] >= (contrast ? 3 : 2.2), `${theme} ${contrast}: scelta ${r[1].toFixed(2)}`); ok(r[2] >= (contrast ? 3.9 : 4.5), `${theme} ${contrast}: testo scelto ${r[2].toFixed(2)}`); }
+});
+prova('con la pagina ingrandita il focus sulla pagina si vede comunque', async a => { await a.open(rosso(), 'r.pdf'); await a.eval(`pdfZoom(6);$('pdfScroll').focus();return 1`); await a.key('Home'); await a.eval(`$('pdfScroll').scrollTop=600`); ok(await a.eval(`const s=getComputedStyle($('pdfScroll'));return document.activeElement.className==='pdf-page'&&s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2&&parseFloat(s.outlineOffset)<0`)); });
+prova('una ricerca di titoli lunga si ferma con Esc o con un altro comando, e non ruba il focus', async a => {
+  const l = fitte(900, 60, true); await a.open(l, 'lungo.pdf'); await a.eval(`runCommand('pdNextHeading');return 1`); await wait(60); ok(await a.eval(`/titolo/i.test($('statusText').textContent)`), 'non si vede che sta cercando'); await a.key('Escape'); await wait(100); ok((await a.said(300)).some(t => /interrott/i.test(t)), 'non dice che si è fermato'); eq(await a.eval(`Pv.task`), null);
+  await a.open(l, 'ancora.pdf'); await a.eval(`runCommand('pdOverview');return 1`); await wait(20); await a.eval(`runCommand('pdLast')`); await wait(1200); eq(await a.eval(`$('modalbg').hidden`), true);
+});
+prova('un file che non si apre: il motivo si sente per ultimo', async a => { await a.eval(`setMode('pdf')`); await a.said(400); await a.pick(bytes('ciao'), 'rotto.pdf'); const d = await a.said(900); ok(/non è un PDF/.test(d.at(-1)), JSON.stringify(d)); });
+prova('panoramica: focus in alto, descrizione breve, lingua detta anche se manca', async a => {
+  const o = pages(Array.from({ length: 40 }, (_, i) => ({ t: 'Titolo ' + i, s: riga(40, 250, 'Testo normale che segue il titolo, lungo') }))); await a.open(makePdf(o), 'p.pdf'); await a.until(`Pv.texts.size===40`); await a.eval(`runCommand('pdOverview');return 1`); await a.until(`!$('modalbg').hidden`); await wait(100);
+  eq(await a.eval(`const p=$('modal'),e=document.activeElement.getBoundingClientRect(),m=p.getBoundingClientRect(),d=p.getAttribute('aria-describedby').split(' ').map(i=>$(i).textContent).join(' ');return [e.top>=m.top&&e.top<m.top+200,d.length<400,/Lingua non indicata dal documento/.test($('dlgBody').textContent)]`), [true, true, true]); await a.key('Escape');
+  o[1] = '<</Type/Catalog/Pages 2 0 R/Lang(en)>>'; await a.open(makePdf(o), 'en.pdf'); await a.until(`Pv.texts.size===40`); await a.eval(`runCommand('pdOverview');return 1`); await a.until(`!$('modalbg').hidden`); eq(await a.eval(`$('dlgBody').querySelector('[data-go] [lang]').lang+'|'+$('dlgBody').querySelector('[data-go] [lang]').textContent`), 'en|Titolo 0');
+});
+prova('numero di pagina sbagliato: il campo lo dice; si accetta anche 1.234', async a => {
+  await a.open(molte(1300), 'm.pdf'); await a.key('Ctrl+g'); await a.eval(`$('pdfPageNo').value='9999'`); await a.key('Enter'); await wait(100); eq(await a.eval(`const n=$('pdfPageNo');return [n.getAttribute('aria-invalid'),n.getAttribute('aria-describedby').split(' ').map(i=>$(i).textContent).join(' ').includes('da 1 a 1300'),document.activeElement===n]`), ['true', true, true]);
+  await a.eval(`$('pdfPageNo').value='1.234';$('pdfPageNo').dispatchEvent(new Event('input',{bubbles:true}));return 1`); eq(await a.eval(`$('pdfPageNo').hasAttribute('aria-invalid')`), false); await a.key('Enter'); eq(await a.eval(`Pv.page`), 1233);
+  await a.key('Ctrl+g'); await a.eval(`$('pdfPageNo').value='7';$('pdfScroll').focus();return 1`); ok((await a.said(400)).some(t => /pagina 1234/i.test(t.replace('.', ''))), 'uscendo senza Invio non dice che la pagina è rimasta quella');
+});
+prova('«Carica il testo» prende anche le pagine dopo e non toglie quelle appena lette', async a => {
+  const l = Array.from({ length: 420 }, (_, i) => ({ s: riga(40, 250, `Parola${i + 1} della pagina`) })); await a.open(makePdf(pages(l)), 'lungo.pdf'); await a.until(`Pv.texts.size>=200&&!Pv.reading`, 25000);
+  await a.eval(`const b=$('pdfPages').children[300].querySelector('button');b.focus({preventScroll:true});b.click();return 1`); await a.until(`Pv.texts.has(349)`, 20000); eq(await a.eval(`[Pv.texts.has(300),Pv.texts.has(325),Pv.texts.size<=206]`), [true, true, true]); ok((await a.said(500)).some(t => /350/.test(t)), 'non dice fin dove è arrivato');
+});
+prova('le informazioni sull’accessibilità parlano anche del PDF', async a => { await a.eval(`runCommand('help');return 1`); await a.until(`!$('modalbg').hidden`); ok(await a.eval(`/In PDF /.test($('dlgBody').textContent)&&/F7/.test($('dlgBody').textContent)`)); });
+prova('su Mac i suggerimenti mostrano Cmd, e le scorciatoie per cambiare app valgono con tutti e due i tasti', async a => {
+  if (process.platform !== 'darwin') return; eq(await a.eval(`const b=$('saveTop');showTip(b);const t=tip.textContent;return [/Cmd\\+S/.test(t),b.getAttribute('aria-keyshortcuts'),$('switchPdf').getAttribute('aria-keyshortcuts')]`), [true, 'Meta+S', 'Control+Alt+P Meta+Alt+P']); await a.key('Meta+Alt+p'); eq(await a.eval(`state.mode`), 'pdf');
+});
 // Fluidità: documenti con molto testo. fitte: n pagine con per righe di sei parole.
 const fitte = (n, per = 60, pezzi = false) => { const testo = k => 'BT /F 8 Tf ' + Array.from({ length: per }, (_, r) => `1 0 0 1 30 ${820 - r * 13} Tm ${pezzi ? Array.from({ length: 20 }, (_, w) => `1 0 0 1 ${30 + w * 26} ${820 - r * 13} Tm (p${k}r${r}w${w}) Tj`).join(' ') : `(Pagina ${k} riga ${r}: il testo continua fino in fondo alla riga) Tj`}`).join(' ') + ' ET'; return makePdf(Object.assign(pages(Array.from({ length: n }, () => ({ box: '0 0 595 842' }))), Object.fromEntries(Array.from({ length: n }, (_, i) => [21 + i * 2, { s: testo(i + 1) }])))); };
 const LETTO = `!Pv.reading&&!Pv.pumping&&!Pv.timer&&(Pv.full||Pv.texts.size===Pv.doc.pages.length)`;

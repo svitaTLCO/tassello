@@ -33,6 +33,10 @@ def('d','Pagine',[
  ['pdSide','Mostra o togli segnalibri e miniature','nav','',{short:'Segnalibri e miniature',quiet:1,toggle:()=>paneSt('pdSidePane')!=='off'}],
  ['pdFitWidth','Adatta alla larghezza','autofit','',{short:'Larghezza'}],
  ['pdFitPage','Pagina intera nella vista','zoomFit','',{short:'Pagina intera'}],
+ ['pdCursor','Cursore nel testo, per scegliere da tastiera','textfield','F7',{short:'Cursore nel testo',quiet:1,toggle:()=>!!Pv.caret}],
+ ['pdSelAll','Seleziona tutto il testo','highlight','Ctrl+A',{short:'Seleziona tutto'}],
+ ['pdCopyPage','Copia il testo della pagina','copy','',{short:'Copia la pagina'}],
+ ['pdCopyPar','Copia il paragrafo','copy','',{short:'Copia il paragrafo'}],
  ['pdTurnRight','Ruota la vista a destra','rotR','',{short:'Ruota a destra'}],
  ['pdTurnLeft','Ruota la vista a sinistra','rotL','',{short:'Ruota a sinistra'}]]);
 def('w','File',[['exportHtml','Esporta come pagina HTML','export','',{short:'Esporta HTML'}]]);
@@ -480,12 +484,15 @@ def('p','Tasselli',[
  ['showPgProps','Mostra o togli il riquadro Proprietà','gear','',{short:'Proprietà',quiet:1,toggle:()=>paneSt('pgPropsPane')!=='off'}]]);
 const KEYNAME={Invio:'enter',Spazio:' ',Canc:'delete',Esc:'escape',PgSu:'pageup',PgGiù:'pagedown',Home:'home',Fine:'end','←':'arrowleft','→':'arrowright','↑':'arrowup','↓':'arrowdown',Tab:'tab'};
 const keyCache=new Map();
+// Sul Mac il tasto Cmd vale come Ctrl, e si scrive così. Con Alt valgono tutti e due: Ctrl+Alt è il tasto di VoiceOver.
+const MAC=/^(Mac|iP)/.test(navigator.platform||''),macKeys=s=>MAC?s.replace(/Ctrl\+(?!Alt)/g,'Cmd+'):s,macAria=s=>MAC?s.split(' ').map(k=>/^Control\+Alt/.test(k)?k+' '+k.replace('Control','Meta'):k.replace('Control','Meta')).join(' '):s;
 function parseKey(s){let key,mods;if(s.endsWith('++')){key='+';mods=s.slice(0,-2).split('+')}else{const p=s.split('+');key=p.pop();mods=p}return{ctrl:mods.includes('Ctrl'),alt:mods.includes('Alt'),shift:mods.includes('Maiusc'),key:(KEYNAME[key]||key).toLowerCase()}}
 const keysOf=c=>state.mode==='excel'&&c.kx!==undefined?c.kx:c.keys;
 function parsedKeys(spec){if(!keyCache.has(spec))keyCache.set(spec,spec?spec.split(' / ').map(parseKey):[]);return keyCache.get(spec)}
 function keyMatch(e,k){if((e.ctrlKey||e.metaKey)!==k.ctrl||e.altKey!==k.alt)return false;const sym=k.key.length===1&&!/[a-z0-9 ]/.test(k.key);if(!sym&&e.shiftKey!==k.shift)return false;const ek=e.key.toLowerCase();if(ek===k.key)return true;if(k.key==='+'&&(e.code==='NumpadAdd'||(e.shiftKey&&(ek==='='||e.code==='Equal'))))return true;if(k.key==='-'&&e.code==='NumpadSubtract')return true;if(/^[a-z0-9]$/.test(k.key)&&(!(e.ctrlKey&&e.altKey)||/\d/.test(k.key)))return e.code===(/\d/.test(k.key)?'Digit':'Key')+k.key.toUpperCase();return false}
-function ariaKeys(spec){const M={Ctrl:'Control',Maiusc:'Shift',Alt:'Alt',Invio:'Enter',Spazio:'Space',Canc:'Delete',PgSu:'PageUp',PgGiù:'PageDown','←':'ArrowLeft','→':'ArrowRight','↑':'ArrowUp','↓':'ArrowDown',Esc:'Escape'};return spec.split(' / ').map(s=>(s.endsWith('++')?[...s.slice(0,-2).split('+'),'Plus']:s.split('+')).map(p=>M[p]||p).join('+')).join(' ')}
-const kbdHtml=spec=>spec.split(' / ').map(s=>(s.endsWith('++')?[...s.slice(0,-2).split('+'),'+']:s.split('+')).map(p=>`<kbd>${esc(p)}</kbd>`).join('+')).join(' o ');
+function ariaKeys(spec){return macAria(ariaKeysOf(spec))}
+function ariaKeysOf(spec){const M={Ctrl:'Control',Maiusc:'Shift',Alt:'Alt',Invio:'Enter',Spazio:'Space',Canc:'Delete',PgSu:'PageUp',PgGiù:'PageDown','←':'ArrowLeft','→':'ArrowRight','↑':'ArrowUp','↓':'ArrowDown',Esc:'Escape'};return spec.split(' / ').map(s=>(s.endsWith('++')?[...s.slice(0,-2).split('+'),'Plus']:s.split('+')).map(p=>M[p]||p).join('+')).join(' ')}
+const kbdHtml=spec=>macKeys(spec).split(' / ').map(s=>(s.endsWith('++')?[...s.slice(0,-2).split('+'),'+']:s.split('+')).map(p=>`<kbd>${esc(p)}</kbd>`).join('+')).join(' o ');
 const available=c=>c.modes.includes(modeKey());
 function focusContext(){const a=document.activeElement;if(!a||a===document.body)return 'other';if(a.closest('#wordEditor'))return 'editor';if(a.id==='pgStage'||a.id==='pgFrames')return 'page';if(a.id==='pgPages')return 'pages';if(a===$('gridScroll'))return 'grid';if(a===$('gridInput'))return 'cell';if(a.matches('input:not([type=button]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),textarea,select,[contenteditable="true"]'))return 'input';return 'other'}
 function findShortcut(e,ctx){let fallback=null;for(const c of Object.values(C)){const spec=keysOf(c);if(!spec||c.native||!available(c))continue;if(c.ctx&&c.ctx!==ctx)continue;if((ctx==='input'||ctx==='cell')&&!c.g)continue;if(parsedKeys(spec).some(k=>keyMatch(e,k))){if(c.ctx===ctx)return c;fallback??=c}}return fallback}
