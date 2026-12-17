@@ -16,8 +16,8 @@ def('wxpd','File',[
  ['open','Apri file','open','Ctrl+O',{g:1,short:'Apri'}],
  ['filePanel','Apri il menu File','file','',{}]]);
 def('wxp','File',[
- ['new','Nuovo file','new','Ctrl+Alt+N',{g:1,short:'Nuovo'}],
- ['print','Stampa o salva come PDF','print','Ctrl+P',{g:1,short:'Stampa / PDF'}]]);
+ ['new','Nuovo file','new','Ctrl+Alt+N',{g:1,short:'Nuovo'}]]);
+def('wxpd','File',[['print','Stampa o salva come PDF','print','Ctrl+P',{g:1,short:'Stampa / PDF'}]]);
 def('d','File',[['pdCopy','Scarica una copia del PDF','export','Ctrl+S',{g:1,short:'Scarica copia'}]]);
 def('d','Pagine',[
  ['pdGoto','Vai alla pagina','goto','Ctrl+G',{short:'Vai alla pagina'}],

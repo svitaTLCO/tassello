@@ -25,18 +25,18 @@ const PDF_SAY={'annidamento':'Alcuni elementi sono annidati troppo in profondit�
 const pdfPagesSay=n=>n===1?'1 pagina':n.toLocaleString('it-IT')+' pagine';
 // Un PDF si riconosce dal nome, dal tipo o dalle prime lettere, che possono stare dopo qualche byte estraneo.
 async function pdfIsFile(file){if(!file)return false;if(/\.pdf$/i.test(file.name||'')||file.type==='application/pdf')return true;if(OPENERS.has((file.name||'').split('.').pop().toLowerCase()))return false;try{return pdfFind(new Uint8Array(await file.slice(0,1024).arrayBuffer()),'%PDF-')>=0}catch(e){return false}}
-async function pdfOpenFile(file){const seq=++Pv.seq,name=pdfTame(file.name||'').trim()||'Documento.pdf',from=state.mode;Pv.opening?.abort();const stop=Pv.opening=new AbortController();
+async function pdfOpenFile(file,{quiet=false}={}){const seq=++Pv.seq,name=pdfTame(file.name||'').trim()||'Documento.pdf',from=state.mode;Pv.opening?.abort();const stop=Pv.opening=new AbortController();
  // L'apertura si annuncia solo se è lunga: il motivo di un errore deve arrivare per ultimo.
  const late=setTimeout(()=>announce(`Apertura di ${name}`),700);try{status('Apertura di '+name);const bytes=new Uint8Array(await file.arrayBuffer());if(!bytes.length)throw pdfError('vuoto','Il file è vuoto');
   let doc;try{doc=await pdfOpen(bytes,{signal:stop.signal})}catch(e){if(e.code!=='password')throw e;clearTimeout(late);doc=await pdfUnlock(bytes,name,stop.signal);if(!doc){if(seq===Pv.seq)status('Pronto');return}}doc.labels=await pdfLabels(doc).catch(()=>null);if(seq!==Pv.seq)return;
   // Se nel frattempo si è passati a un'altra app, si resta lì.
-  const stay=state.mode!==from&&!isPdf();pdfSet(doc,bytes,name.replace(/\.pdf$/i,'')||'Documento',stay);status('Aperto: '+name);if(stay)toast(`${name} è pronto nell’app PDF (Ctrl+Alt+P)`)}
- catch(e){if(seq!==Pv.seq||e.code==='interrotto')return;if(!e.code)console.error(e);clearTimeout(late);const why=PDF_OPEN_SAY[e.code]||e.message;toast(`Impossibile aprire ${name}: ${why}`);status('Errore: '+why)}finally{clearTimeout(late)}}
+  const stay=state.mode!==from&&!isPdf();pdfSet(doc,bytes,name.replace(/\.pdf$/i,'')||'Documento',stay);status('Aperto: '+name);if(stay&&!quiet)toast(`${name} è pronto nell’app PDF (Ctrl+Alt+P)`);return true}
+ catch(e){if(seq!==Pv.seq||e.code==='interrotto')return;if(!e.code)console.error(e);clearTimeout(late);if(quiet){status('Pronto');return}const why=PDF_OPEN_SAY[e.code]||e.message;toast(`Impossibile aprire ${name}: ${why}`);status('Errore: '+why)}finally{clearTimeout(late)}}
 // La password si chiede in una finestra e serve solo ad aprire: non si tiene da nessuna parte.
 async function pdfUnlock(bytes,name,signal){let doc=null;const v=await modal('Documento protetto',`<p>${esc(name)} è protetto da una password. Scrivila per aprirlo.</p>`,[{id:'pw',label:'Password',type:'password'}],'Apri',{validate:async v=>{if(!v.pw)return {msg:'Scrivi la password.',field:'pw'};try{doc=await pdfOpen(bytes,{password:v.pw,signal});return null}catch(e){if(/^password/.test(e.code))return {msg:'La password non è giusta. Riprova.',field:'pw'};if(e.code==='interrotto')return null;return {msg:PDF_SAY[e.code]||'Il documento non si apre.',field:'pw'}}}});return v&&doc}
 // Mette il documento al posto di quello di prima, anche se si stava ancora disegnando.
 function pdfSet(doc,bytes,name,stay){Pv.shut?.(null);pdfHalt();Pv.caret=null;closeFind(false);pdfLeave();clearTimeout(Pv.rest);pdfGrabOff();Pv.doc?.close();$('pdfPages').replaceChildren();
- Object.assign(Pv,{doc,bytes,name,page:0,ready:false,zoom:1,fit:'auto',turn:0,hold:null,notes:{},facts:[],wait:new Map(),chars:0,next:0,full:false,search:pdfSearcher(doc),trail:[],tabs:''});pdfMarksLoad(doc);Pv.shown.clear();refreshToggles();Pv.texts.clear();pdfBuild();
+ Object.assign(Pv,{doc,bytes,name,page:0,ready:false,zoom:1,fit:'auto',turn:0,hold:null,notes:{},facts:[],wait:new Map(),chars:0,next:0,full:false,search:pdfSearcher(doc),trail:[],tabs:''});pdfMarksLoad(doc);Pv.shown.clear();refreshToggles();pdfPersistSoon();Pv.texts.clear();pdfBuild();
  if(isPdf()){$('docTitle').value=name;updateTitle();pdfShow();if(!overlayOpen())pdfFocus();announce(pdfSummary())}else if(!stay)setMode('pdf')}
 const pdfSummary=()=>Pv.doc?`${Pv.name}, ${pdfPagesSay(Pv.doc.pages.length)}`:'apri un documento';
 function pdfShow(){clearTimeout(Pv.rest);pdfWarnShow();$('pdfStart').hidden=!!Pv.doc;$('pdfWork').hidden=!Pv.doc;$('pdfStats').textContent=Pv.doc?pdfPagesSay(Pv.doc.pages.length):'';pdfTitleBar();if(Pv.doc){const h=Pv.hold;pdfLayout(h);if(!h)pdfGoTo(0)}}
@@ -77,7 +77,7 @@ function pdfLayout(hold){const s=$('pdfScroll'),P=$('pdfPages');if(!isPdf()||!Pv
 const pdfSize=(t,k)=>{const r=k/t.k;Object.assign(t.c.style,{width:t.c.width*r+'px',height:t.c.height*r+'px',left:(t.x||0)*r+'px',top:(t.y||0)*r+'px'})};
 // La pagina corrente è quella che si vede di più; a parità resta quella di prima.
 function pdfSync(){const s=$('pdfScroll'),{first,last}=pdfVisible(),y=s.scrollTop,H=s.clientHeight,part=i=>{const el=pdfBoxOf(i);if(!el)return 0;const a=el.offsetTop,h=el.offsetHeight;return Math.max(0,Math.min(a+h,y+H)-Math.max(a,y))/Math.max(1,Math.min(h,H))};
- let best=Pv.page,most=part(best)+.01;for(let i=first;i<=last;i++){const p=part(i);if(p>most){most=p;best=i}}Pv.page=best;pdfWarnShow();for(let i=first-1;i<=last+1;i++){const t=Pv.texts.get(i);if(t){t.used=++Pv.tick;pdfTextPlace(i)}}Pv.hold=pdfCentre();Pv.mark=pdfMark();if(document.activeElement!==$('pdfPageNo'))$('pdfPageNo').value=best+1;$('pdfPageOf').textContent=`di ${Pv.doc.pages.length}${pdfLabelSay(best,' · ')}`;pdfLinkTabs();if(PDF_THUMBS.sel!==best){PDF_THUMBS.sel=best;if(!PDF_THUMBS.el.contains(document.activeElement))PDF_THUMBS.at=best;pdfListShow(PDF_THUMBS)}}
+ let best=Pv.page,most=part(best)+.01;for(let i=first;i<=last;i++){const p=part(i);if(p>most){most=p;best=i}}Pv.page=best;pdfWarnShow();pdfPersistSoon();for(let i=first-1;i<=last+1;i++){const t=Pv.texts.get(i);if(t){t.used=++Pv.tick;pdfTextPlace(i)}}Pv.hold=pdfCentre();Pv.mark=pdfMark();if(document.activeElement!==$('pdfPageNo'))$('pdfPageNo').value=best+1;$('pdfPageOf').textContent=`di ${Pv.doc.pages.length}${pdfLabelSay(best,' · ')}`;pdfLinkTabs();if(PDF_THUMBS.sel!==best){PDF_THUMBS.sel=best;if(!PDF_THUMBS.el.contains(document.activeElement))PDF_THUMBS.at=best;pdfListShow(PDF_THUMBS)}}
 
 // Che cosa resta da disegnare, dal più urgente: pagine in vista, loro riquadri nitidi, pagina dopo, pagina prima. Intanto si liberano le tele che non servono più.
 function pdfPlan(){const s=$('pdfScroll'),dpr=devicePixelRatio||1,k=pdfPx()*dpr,{first,last}=pdfSeen(),seen=[],close=[],fine=[],near=[],keep=new Set(),n=Pv.doc.pages.length;let room=PDF_ROOM;
@@ -387,11 +387,41 @@ $('pdfPages').addEventListener('focusout',()=>document.querySelector('.pdf-ring'
 async function pdfCopyText(text,done){if(!text){toast('Qui non c’è testo da copiare');return}try{await navigator.clipboard.writeText(text);toast(done)}catch(e){console.warn(e);toast('Il browser non ha permesso la copia')}}
 async function pdfCopyPage(){const i=Pv.page,t=await pdfTextGet(i);await pdfCopyText(pdfPick(t.el),`Testo della pagina ${i+1} copiato`)}
 async function pdfCopyPar(){const s=getSelection(),n=Pv.caret?.node||document.activeElement.closest?.('.pdf-text *')||(s.rangeCount&&$('pdfPages').contains(s.focusNode)?s.focusNode:null),b=n&&pdfTextBlock(n);if(!b){toast('Metti il cursore nel testo (F7) o vai su un titolo, poi copia il paragrafo');return}await pdfCopyText(pdfPick(b),'Paragrafo copiato')}
+// Bozza: il file una volta per documento, la vista (pagina, zoom, rotazione) a ogni cambio. Un file oltre PDF_DRAFT.max, o che il browser non riesce a tenere, non entra e lo si dice.
+const PDF_DRAFT={max:100*2**20};
+function pdfPersistSoon(){if(!Pv.doc||!db)return;clearTimeout(Pv.dt);Pv.dt=setTimeout(()=>{Pv.dt=0;Pv.draft=pdfPersist()},600)}
+async function pdfPersist(){const {doc}=Pv;if(!doc||!db)return;
+ try{if(Pv.kept!==doc){Pv.kept=doc;Pv.lost=Pv.bytes.length>PDF_DRAFT.max?'big':'';if(!Pv.lost)try{await storeCall(db,'readwrite',st=>st.put({bytes:new Blob([Pv.bytes],{type:'application/pdf'}),name:Pv.name+'.pdf'},'pdf-file'))}catch(e){Pv.lost='room'}
+   if(Pv.lost){await storeCall(db,'readwrite',st=>{st.delete('pdf-file');return st.delete('pdf')}).catch(()=>{});toast(Pv.lost==='big'?`${Pv.name}.pdf è troppo grande per la bozza: se ricarichi la pagina andrà riaperto`:`Spazio esaurito: ${Pv.name}.pdf non è stato conservato nella bozza`)}}
+  if(Pv.doc!==doc)return;if(!Pv.lost)await storeCall(db,'readwrite',st=>st.put({page:Pv.page,zoom:Pv.zoom,fit:Pv.fit,turn:Pv.turn},'pdf'));
+  if(isPdf())$('saveState').textContent=(Pv.lost?'Bozza salvata senza il PDF alle ':'Bozza salvata alle ')+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})}
+ catch(e){draftFailed('Bozza del PDF non salvata')}}
+// All'avvio si riapre il PDF della bozza; con una password la si chiede di nuovo. Una bozza rovinata si ignora.
+async function pdfRestore(){if(!db)return;let f,v;try{f=await storeCall(db,'readonly',st=>st.get('pdf-file'));v=await storeCall(db,'readonly',st=>st.get('pdf'))}catch(e){return}if(!(f?.bytes instanceof Blob)||typeof f.name!=='string')return;
+ if(!await pdfOpenFile(new File([f.bytes],f.name),{quiet:true}))return;Pv.kept=Pv.doc;const n=Pv.doc.pages.length,ok=x=>Number.isFinite(x);if(!v||typeof v!=='object')return;
+ if([90,180,270].includes(v.turn))pdfRotate(v.turn);if(v.fit==='width'||v.fit==='page')pdfZoom(v.fit);else if(ok(v.zoom)&&v.zoom>0&&v.zoom<=8&&!v.fit)pdfZoom(v.zoom);if(Number.isInteger(v.page)&&v.page>0&&v.page<n)pdfGoTo(v.page)}
+// Stampa: ogni pagina diventa un'immagine a PDF_DPI punti per pollice, una alla volta, su un foglio delle sue misure. Oltre 50 pagine si sceglie prima l'intervallo.
+const PDF_DPI=200;
+async function pdfPrint(){const {doc}=Pv,n=doc.pages.length;let from=0,to=n-1;
+ if(n>50){const v=await modal('Stampa',`<p>Il documento ha ${pdfPagesSay(n)}. Quali pagine vuoi stampare?</p>`,[{id:'from',label:'Dalla pagina',type:'number',value:1,min:1,max:n},{id:'to',label:'Alla pagina',type:'number',value:n,min:1,max:n}],'Prepara la stampa',{validate:v=>dlgNum(v.to)<dlgNum(v.from)?{msg:'L’ultima pagina deve venire dopo la prima.',field:'to'}:null});if(!v)return;from=Math.round(dlgNum(v.from))-1;to=Math.round(dlgNum(v.to))-1}
+ const all=to-from+1,stop=new AbortController(),box=$('pdfPrint'),css=$('pdfPrintCss'),urls=[],sizes=new Map(),k=PDF_DPI/72;let close=null,done=false;
+ const shut=()=>{for(const u of urls)URL.revokeObjectURL(u);box.replaceChildren();css.textContent=''};shut();
+ modal('Preparo la stampa',`<p id="pdfPrintSay">Pagina 1 di ${all}</p><progress id="pdfPrintBar" max="${all}" value="0" aria-label="Pagine pronte"></progress>`,[],'Annulla',{noCancel:true,onOpen:(p,f)=>{close=f}}).then(v=>{if(!done)stop.abort()});
+ announce(`Preparo la stampa di ${pdfPagesSay(all)}. Esc per annullare`);
+ try{for(let i=from;i<=to&&!stop.signal.aborted;i++){const pt=pdfViewport(doc.pages[i],1,false,Pv.turn),v=pdfViewport(doc.pages[i],k,true,Pv.turn),c=pdfCanvas(Math.max(1,Math.ceil(v.w)),Math.max(1,Math.ceil(v.h)),k),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+   try{await pdfRender(doc,i,x,{scale:k,turn:Pv.turn,signal:stop.signal})}catch(e){if(stop.signal.aborted)break;if(!e.code)console.warn(e)}
+   const blob=await new Promise(r=>c.toBlob(r));c.width=c.height=0;if(stop.signal.aborted||!blob)break;const u=URL.createObjectURL(blob);urls.push(u);
+   const key=`${+pt.w.toFixed(2)}pt ${+pt.h.toFixed(2)}pt`;if(!sizes.has(key))sizes.set(key,'pdfp'+sizes.size);const d=document.createElement('div'),img=new Image();d.className='pdf-pp';d.style.cssText=`page:${sizes.get(key)};width:${key.split(' ')[0]};height:${key.split(' ')[1]}`;img.alt='';img.src=u;d.append(img);box.append(d);
+   const j=i-from+1;if($('pdfPrintBar')){$('pdfPrintBar').value=j;$('pdfPrintSay').textContent=`Pagina ${Math.min(j+1,all)} di ${all}`}await pdfYield()}
+  if(stop.signal.aborted){shut();announce('Stampa annullata');return}
+  css.textContent=[...sizes].map(([s,n])=>`@page ${n}{size:${s};margin:0}`).join('');await Promise.all([...box.querySelectorAll('img')].map(m=>m.decode().catch(()=>{})));done=true;close?.('fatto');window.print()}
+ catch(e){shut();if(!e.code)console.error(e);toast('La stampa non è riuscita')}}
+addEventListener('afterprint',()=>{if(!$('pdfPrint').childElementCount)return;for(const m of $('pdfPrint').querySelectorAll('img'))URL.revokeObjectURL(m.src);$('pdfPrint').replaceChildren();$('pdfPrintCss').textContent=''});
 function pdfCopy(){if(Pv.doc){download(new Blob([Pv.bytes],{type:'application/pdf'}),extName(Pv.name,'pdf'),'application/pdf');toast('Copia del PDF scaricata')}else toast('Apri prima un PDF')}
 // I comandi che vogliono un documento lo dicono, se non c'è.
 const pdfNeed=f=>async()=>{if(!Pv.doc)return toast('Apri prima un PDF');pdfHalt();try{await f()}catch(e){if(!pdfStopped(e))throw e}};
 const PDF_ACTIONS={open:()=>$('fileInput').click(),find:()=>openFind(),findNext:()=>stepFind(1),findPrev:()=>stepFind(-1),pdCopy:pdfCopy,...Object.fromEntries(Object.entries({pdNext:()=>pdfStep(1),pdPrev:()=>pdfStep(-1),pdFirst:()=>{pdfGoTo(0);pdfPageSay()},pdLast:()=>{pdfGoTo(Pv.doc.pages.length-1);pdfPageSay()},pdGoto:pdfAsk,
- pdFitWidth:()=>{pdfZoom('width');pdfZoomSay()},pdFitPage:()=>{pdfZoom('page');pdfZoomSay()},zoomUp:()=>pdfZoomBy(1),zoomDown:()=>pdfZoomBy(-1),zoomReset:()=>{pdfZoom(1);pdfZoomSay()},pdBack:pdfBack,pdSide:()=>paneToggle('pdSidePane'),pdCursor:pdfCursor,pdSelAll:()=>{getSelection().selectAllChildren($('pdfPages'));announce('Scelto tutto il testo')},pdCopyPage:pdfCopyPage,pdCopyPar:pdfCopyPar,pdDescribe:pdfDescribe,pdInfo:pdfProps,pdWarnings:pdfWarnings,pdOverview:pdfOverview,pdNextHeading:()=>pdfHead(1),pdPrevHeading:()=>pdfHead(-1),pdTurnRight:()=>pdfRotate(90),pdTurnLeft:()=>pdfRotate(-90)}).map(([k,f])=>[k,pdfNeed(f)]))};
+ pdFitWidth:()=>{pdfZoom('width');pdfZoomSay()},pdFitPage:()=>{pdfZoom('page');pdfZoomSay()},zoomUp:()=>pdfZoomBy(1),zoomDown:()=>pdfZoomBy(-1),zoomReset:()=>{pdfZoom(1);pdfZoomSay()},pdBack:pdfBack,pdSide:()=>paneToggle('pdSidePane'),pdCursor:pdfCursor,pdSelAll:()=>{getSelection().selectAllChildren($('pdfPages'));announce('Scelto tutto il testo')},pdCopyPage:pdfCopyPage,pdCopyPar:pdfCopyPar,pdDescribe:pdfDescribe,print:pdfPrint,pdInfo:pdfProps,pdWarnings:pdfWarnings,pdOverview:pdfOverview,pdNextHeading:()=>pdfHead(1),pdPrevHeading:()=>pdfHead(-1),pdTurnRight:()=>pdfRotate(90),pdTurnLeft:()=>pdfRotate(-90)}).map(([k,f])=>[k,pdfNeed(f)]))};
 $('pdfOpenBtn').onclick=()=>runCommand('open');
 $('pdfBar').addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b)runCommand(b.dataset.action)});
 const pdfFileDetails=dd=>Pv.doc?dd('Nome',Pv.name)+dd('Tipo','Documento PDF')+dd('Contenuto',pdfPagesSay(Pv.doc.pages.length)):dd('Documento','Nessun PDF aperto');

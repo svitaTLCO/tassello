@@ -438,6 +438,60 @@ prova('copia e stampa vietate: comandi spenti con il motivo, testo ancora leggib
   // Un documento senza divieti torna normale.
   await a.open(rosso(), 'r.pdf'); await a.until('Pv.texts.size===2'); await a.eval(`openDrawer('Vista');runCommand('pdCopyPage');return 1`); await a.until('window.copiato'); await wait(100); eq(await a.eval(`[...document.querySelectorAll('[data-action=pdCopyPage]')].some(b=>b.hasAttribute('aria-disabled'))`), false);
 });
+// Stampa, copia e bozza.
+const tre = () => makePdf(pages([{ c: '1 0 0', box: '0 0 300 400' }, { c: '0 .5 1', box: '0 0 500 250' }, { c: '0 1 0', box: '0 0 200 200' }]));
+const PRONTO = `window.pronto=0;window.print=()=>{window.pronto++};return 1`;
+const DB = (code) => `return await new Promise((ok,no)=>{const q=indexedDB.open('tassello-ufficio',1);q.onerror=no;q.onsuccess=()=>{const db=q.result,tx=db.transaction('docs','readwrite'),st=tx.objectStore('docs');let out;const r=(${code})(st);if(r)r.onsuccess=()=>{out=r.result};tx.oncomplete=()=>{db.close();ok(out)};tx.onerror=no}})`;
+const salvato = async a => { await a.until(`!Pv.dt`, 8000); await a.eval(`await Pv.draft;return 1`); };
+prova('stampa: tre pagine, una orizzontale: tre fogli con le misure e i colori giusti', async a => {
+  await a.open(tre(), 't.pdf'); await a.eval(PRONTO); await a.eval(`runCommand('print');return 1`); await a.until('window.pronto===1', 15000);
+  eq(await a.eval(`$('pdfPrint').querySelectorAll('img').length`), 3); const { data } = await a.send('Page.printToPDF', { preferCSSPageSize: true, printBackground: true });
+  const r = await a.eval(`const d=await pdfOpen(Uint8Array.from(atob(arg),c=>c.charCodeAt(0))),out=[];for(let i=0;i<d.pages.length;i++){const v=pdfViewport(d.pages[i],.5),c=document.createElement('canvas');c.width=Math.ceil(v.w);c.height=Math.ceil(v.h);const x=c.getContext('2d');await pdfRender(d,i,x,{scale:.5});out.push([Math.round(v.w*2),Math.round(v.h*2),[...x.getImageData(c.width>>1,c.height>>1,1,1).data].slice(0,3)])}return out`, data);
+  eq(r.length, 3); const want = [[300, 400, [255, 0, 0]], [500, 250, [0, 128, 255]], [200, 200, [0, 255, 0]]];
+  r.forEach(([w, h, c], i) => { ok(Math.abs(w - want[i][0]) <= 2 && Math.abs(h - want[i][1]) <= 2, `foglio ${i + 1}: ${w}x${h}`); ok(c.every((v, k) => Math.abs(v - want[i][2][k]) <= 8), `foglio ${i + 1}: colore ${c}`); });
+  await a.eval(`dispatchEvent(new Event('afterprint'));return 1`); await wait(50); eq(await a.eval(`$('pdfPrint').childElementCount`), 0);
+});
+prova('stampa annullata a metà: niente resta e niente si stampa', async a => {
+  await a.open(makePdf(pages(Array.from({ length: 40 }, (_, i) => ({ c: '.2 .4 .6', s: Array.from({ length: 300 }, (_, k) => `${k} ${i} m ${k + 50} 300 l S`).join(' ') })))), 'lunga.pdf'); await a.eval(PRONTO); await a.eval(`runCommand('print');return 1`);
+  await a.until(`!$('modalbg').hidden&&/stampa/i.test($('dlgTitle').textContent)`); await wait(150); await a.key('Escape'); await a.until(`$('modalbg').hidden`); await wait(300);
+  eq(await a.eval(`[window.pronto,$('pdfPrint').childElementCount,document.querySelectorAll('canvas:not(.pdf-page canvas)').length]`), [0, 0, 0]); ok((await a.said(300)).some(t => /annullata/i.test(t)));
+});
+prova('stampa di molte pagine: prima si sceglie l’intervallo', async a => {
+  await a.open(molte(60), 'm.pdf'); await a.eval(PRONTO); await a.eval(`runCommand('print');return 1`); await a.until(`!$('modalbg').hidden&&$('dlg_from')&&$('dlg_to')`); eq(await a.eval(`[$('dlg_from').value,$('dlg_to').value]`), ['1', '60']);
+  await a.eval(`$('dlg_from').value='3';$('dlg_to').value='4';$('okDlg').click();return 1`); await a.until('window.pronto===1', 15000); eq(await a.eval(`$('pdfPrint').querySelectorAll('img').length`), 2);
+  await a.eval(`dispatchEvent(new Event('afterprint'));runCommand('print');return 1`); await a.until(`!$('modalbg').hidden&&$('dlg_from')`); await a.eval(`$('dlg_from').value='9';$('dlg_to').value='2';$('okDlg').click();return 1`); await a.until(`$('dlg_to').getAttribute('aria-invalid')==='true'||$('dlg_from').getAttribute('aria-invalid')==='true'`); await a.key('Escape');
+});
+prova('la copia scaricata è identica al file aperto, anche con la password', async a => {
+  const b = segreto({ user: 'Lince42zz' }); await a.eval(`window.blobs=[];const o=URL.createObjectURL;URL.createObjectURL=x=>{window.blobs.push(x);return o.call(URL,x)};return 1`);
+  await a.pick(b, 'chiuso.pdf'); await a.until(`!$('modalbg').hidden&&document.activeElement.id==='dlg_pw'`); await a.type('Lince42zz'); await a.key('Enter'); await a.until(`Pv.name==='chiuso'&&Pv.ready`);
+  await a.eval(`window.blobs=[];return 1`); await a.key('Ctrl+s'); await a.until('window.blobs.length'); eq(await a.eval(`const u=new Uint8Array(await window.blobs[0].arrayBuffer());let s='';for(const x of u)s+=String.fromCharCode(x);return btoa(s)`), Buffer.from(b).toString('base64'));
+});
+prova('ricaricando si torna allo stesso PDF, alla stessa pagina e allo stesso zoom', async a => {
+  await a.open(molte(8), 'otto.pdf'); await a.eval(`pdfZoom(1.5);pdfGoTo(5);return 1`); await salvato(a); ok(/Bozza salvata/.test(await a.eval(`$('saveState').textContent`)));
+  await a.reload(); await a.until(`state.mode==='pdf'&&Pv.ready&&Pv.name==='otto'`, 15000); await a.until(`Pv.page===5`); eq(await a.eval(`Math.round(Pv.zoom*100)`), 150);
+  await a.eval(`runCommand('backup');return 1`); ok((await a.said(300)).some(t => /non è disponibile in PDF/.test(t)), 'il progetto JSON si può fare dal PDF');
+});
+prova('ricaricando un PDF con password: la si chiede di nuovo; con Esc si resta senza documento', async a => {
+  await a.pick(segreto({ user: 'Lince42zz' }), 'chiuso.pdf'); await a.until(`!$('modalbg').hidden&&document.activeElement.id==='dlg_pw'`); await a.type('Lince42zz'); await a.key('Enter'); await a.until(`Pv.name==='chiuso'&&Pv.ready`); await salvato(a);
+  await a.reload(); await a.until(`!$('modalbg').hidden&&document.activeElement.id==='dlg_pw'`, 15000); await a.key('Escape'); await a.until(`$('modalbg').hidden`); eq(await a.eval(`[state.mode,!!Pv.doc,$('pdfStart').hidden]`), ['pdf', false, false]);
+  await a.reload(); await a.until(`!$('modalbg').hidden&&document.activeElement.id==='dlg_pw'`, 15000); await a.type('Lince42zz'); await a.key('Enter'); await a.until(`Pv.name==='chiuso'&&Pv.ready`);
+});
+prova('due documenti: nella bozza resta solo il secondo', async a => {
+  await a.open(rosso(), 'r.pdf'); await salvato(a); await a.open(blu(), 'b.pdf'); await salvato(a);
+  eq(await a.eval(DB(`st=>st.getAllKeys()`)).then(k => k.filter(x => /^pdf/.test(x)).sort()), ['pdf', 'pdf-file']); eq(await a.eval(DB(`st=>st.get('pdf-file')`).replace('ok(out)', 'ok(out&&out.name)')), 'b.pdf');
+});
+prova('bozza rovinata: Ufficio parte lo stesso, con Testo e Calcolo intatti', async a => {
+  await a.eval(`$('wordEditor').innerHTML='<p>Lettera importante</p>';state.wordHTML='<p>Lettera importante</p>';setMode('pdf');await persist();return 1`);
+  await a.eval(DB(`st=>{st.put({bytes:'rotto',name:5},'pdf-file');return st.put({page:'x',zoom:-4,turn:7},'pdf')}`)); await a.reload(); await a.until(`state.mode==='pdf'`); await wait(500);
+  eq(await a.eval(`[!!Pv.doc,$('pdfStart').hidden,state.wordHTML.includes('Lettera importante')]`), [false, false, true]);
+  await a.eval(DB(`st=>{st.put({bytes:new Blob(['%PDF-rotto']),name:'x.pdf'},'pdf-file');return st.put({page:1e9,zoom:1e9,turn:45},'pdf')}`)); await a.reload(); await a.until(`state.mode==='pdf'`); await wait(800); eq(await a.eval(`[!!Pv.doc,state.wordHTML.includes('Lettera importante')]`), [false, true]);
+});
+prova('spazio esaurito o file troppo grande: il PDF non entra nella bozza e lo si dice', async a => {
+  await a.eval(`const p=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(v,k){if(k==='pdf-file')throw new DOMException('pieno','QuotaExceededError');return p.call(this,v,k)};return 1`); await a.said();
+  await a.open(rosso(), 'r.pdf'); await salvato(a); ok((await a.said(400)).some(t => /non .*conservat/i.test(t)), 'non lo dice'); ok(/senza il PDF/.test(await a.eval(`$('saveState').textContent`)));
+  await a.eval(`setMode('word');return 1`); await a.until(`state.mode==='word'`); await wait(1300); ok(/Bozza salvata/.test(await a.eval(`$('saveState').textContent`)));
+  await a.reload(); await a.eval(`PDF_DRAFT.max=100;return 1`); await a.said(); await a.open(blu(), 'b.pdf'); await salvato(a); ok((await a.said(400)).some(t => /troppo grande per la bozza/i.test(t)), 'non dice che è troppo grande'); eq(await a.eval(DB(`st=>st.getAllKeys()`)).then(k => k.includes('pdf-file')), false);
+});
 // Accessibilità: rilievi della revisione.
 prova('cursore nel testo: si sceglie e si copia con la sola tastiera', async a => {
   await a.open(makePdf(brani()), 'b.pdf'); await a.until('Pv.texts.size===2'); await a.said(); await a.key('F7'); ok((await a.said(300)).some(t => /cursore nel testo/i.test(t)), 'non lo dice'); ok(await a.eval(`const c=document.querySelector('.pdf-caret')?.getBoundingClientRect(),s=$('pdfScroll').getBoundingClientRect();return c&&c.height>8&&c.left>s.left&&c.top>s.top&&c.bottom<s.bottom`), 'il cursore non si vede');
