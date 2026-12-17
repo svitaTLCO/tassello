@@ -137,4 +137,12 @@ test('testo invisibile e caratteri di controllo: si leggono ma non finiscono neg
   const r = await read(T(50, 700, 'Visibile') + '3 Tr ' + T(50, 650, 'Nascosto')); eq(r.blocks.map(b => [b.text, b.runs.every(x => x.mute)]), [['Visibile', false], ['Nascosto', true]]);
   const u = Array.from('curl\r\n\x1b]0;\x07‮a​b\u{e0049}c', c => c).join(''), hex = Buffer.from('﻿' + u, 'utf16le').swap16().toString('hex'); eq((await tagged(mark(0, T(50, 700, 'x')), el('P', 0, `/ActualText<${hex}>`))).blocks[0].text, 'curl ]0; abc');
 });
+// Font non inclusi con nome cinese, di Taiwan, giapponese o coreano: il testo è nella codifica a due byte del paese.
+const vecchio = (base, hex, w = 500) => read(`BT /L 12 Tf 50 700 Td <${hex}> Tj ET`, { 7: `<</Type/Font/Subtype/TrueType/BaseFont/${base}/Encoding/WinAnsiEncoding/FirstChar 0/LastChar 255/Widths[${Array(256).fill(w).join(' ')}]/FontDescriptor<</Flags 4/FontName/X/FontBBox[0 -200 1000 1000]/Ascent 1000/Descent -200/CapHeight 1000/ItalicAngle 0/StemV 80>>>>` }, A4, '/Font<</L 7 0 R>>');
+test('font cinese non incluso con nome in GBK: il testo è cinese', async () => eq(pdfAsText(await vecchio('#CB#CE#CC#E5', 'C4BFC2BC20B9D8D3DA')), '目录 关于'));
+test('SimSun_GB2312, MingLiU, MS-Mincho, Batang: GBK, Big5, Shift_JIS, EUC-KR', async () => {
+  eq(pdfAsText(await vecchio('SimSun_GB2312', 'D6D0CEC4')), '中文'); eq(pdfAsText(await vecchio('MingLiU', 'A4A4A4E5')), '中文'); eq(pdfAsText(await vecchio('MS-Mincho', '93FA967B')), '日本'); eq(pdfAsText(await vecchio('Batang', 'C7D1B1B9')), '한국');
+});
+test('lo stesso font con testo occidentale accentato resta occidentale', async () => { eq(pdfAsText(await vecchio('SimSun', '636166E920617520666F6E64')), 'café au fond'); eq(pdfAsText(await vecchio('Arial', 'C4BFC2BC')), 'Ä¿Â¼'); });
+
 await run('Testo');
