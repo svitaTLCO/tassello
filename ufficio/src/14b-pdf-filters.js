@@ -11,10 +11,10 @@ class PdfSink{constructor(limit,size=4096){this.limit=limit;this.a=new Uint8Arra
  bytes(){return this.a.subarray(0,this.n)}}
 
 // Applica i filtri nell'ordine. Restituisce i byte e, se la catena arriva a un'immagine compressa, image {kind, parms}.
-async function pdfDecode(stream,warn,{limits=PDF_LIMITS}={}){const d=stream.dict,names=pdfList(d.get('Filter')??d.get('F')),parms=pdfList(d.get('DecodeParms')??d.get('DP'));let bytes=stream.bytes;
+async function pdfDecode(stream,warn,{limits=PDF_LIMITS}={}){const d=stream.dict,names=pdfList(d.get('Filter')??(d.get('F') instanceof PdfStr||d.get('F') instanceof PdfDict?null:d.get('F'))),parms=pdfList(d.get('DecodeParms')??d.get('DP'));let bytes=stream.bytes;const away=d.get('F');if(away instanceof PdfStr||away instanceof PdfDict){warn('flusso-esterno');return {bytes:new Uint8Array(0),image:null}}
  const big=r=>{if(r.full)warn('flusso-troppo-grande');return r.bytes()};
  for(let i=0;i<names.length;i++){const raw=names[i]?.name,f=PDF_FILTER_SHORT[raw]||raw,p=parms[i] instanceof PdfDict?parms[i]:new PdfDict();
-  if(PDF_IMAGE_FILTERS[f])return {bytes,image:{kind:PDF_IMAGE_FILTERS[f],parms:p}};
+  if(PDF_IMAGE_FILTERS[f]&&i<names.length-1)warn('filtro-sconosciuto',names[i+1]?.name);if(PDF_IMAGE_FILTERS[f])return {bytes,image:{kind:PDF_IMAGE_FILTERS[f],parms:p}};
   const num=(k,v)=>typeof p.get(k)==='number'?p.get(k):v;
   if(f==='FlateDecode')bytes=await pdfFlate(bytes,warn,limits.stream);
   else if(f==='LZWDecode')bytes=big(pdfLzwSink(bytes,num('EarlyChange',1),limits.stream));
@@ -76,7 +76,7 @@ function pdfRunSink(b,limit=PDF_LIMITS.stream){const out=new PdfSink(limit,b.len
 const pdfRunLength=b=>pdfRunSink(b).bytes();
 
 // Predittori TIFF (2) e PNG (da 10): ogni riga ricostruita da quella sopra e dai campioni a sinistra.
-function pdfPredictor(b,{Predictor:kind,Colors:col,BitsPerComponent:bpc,Columns:w}){if(!(col>0&&col<=256&&bpc>0&&bpc<=16&&w>0))return b;const bpp=Math.max(1,col*bpc>>3),row=Math.max(1,Math.min(b.length,Math.ceil(col*bpc*w/8)));
+function pdfPredictor(b,{Predictor:kind,Colors:col,BitsPerComponent:bpc,Columns:w}){if(!(col>0&&col<=256&&bpc>0&&bpc<=16&&w>0))return b;const bpp=col*bpc+7>>3,row=Math.max(1,Math.min(b.length,Math.ceil(col*bpc*w/8)));
  if(kind===2){const o=Uint8Array.from(b);for(let r=0;r<o.length;r+=row){const e=Math.min(o.length,r+row);
    if(bpc===8)for(let i=r+col;i<e;i++)o[i]+=o[i-col];
    else if(bpc===16)for(let i=r+2*col;i+1<e;i+=2){const v=(o[i]<<8|o[i+1])+(o[i-2*col]<<8|o[i-2*col+1]);o[i]=v>>8;o[i+1]=v}

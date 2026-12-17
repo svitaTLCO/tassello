@@ -67,6 +67,9 @@ function pdfQuad(P){if(P.length<2)return [];const k=P.findIndex(p=>p[2]),st=k<0?
  const q=e=>{out.push(['C',cur[0]+(c[0]-cur[0])*2/3,cur[1]+(c[1]-cur[1])*2/3,e[0]+(c[0]-e[0])*2/3,e[1]+(c[1]-e[1])*2/3,e[0],e[1]]);cur=e};
  for(const p of L){if(p[2]){if(c)q(p);else{out.push(['L',p[0],p[1]]);cur=p}c=null}else{if(c)q([(c[0]+p[0])/2,(c[1]+p[1])/2]);c=p}}if(c)q(st);out.push(['Z']);return out}
 
+// Operatori aritmetici dei charstring di tipo 2: quanti valori tolgono dalla pila e che cosa ci rimettono. tmp è la piccola memoria di put e get.
+const PDF_MATH={__proto__:null,3:[2,(a,b)=>+(a&&b?1:0)],4:[2,(a,b)=>a||b?1:0],5:[1,a=>a?0:1],9:[1,Math.abs],10:[2,(a,b)=>a+b],11:[2,(a,b)=>a-b],12:[2,(a,b)=>a/b],14:[1,a=>-a],15:[2,(a,b)=>a===b?1:0],18:[1,()=>[]],20:[2,(v,i,t)=>{if(i>=0&&i<32)t[i]=v;return []}],21:[1,(i,t)=>t[i]||0],22:[4,(a,b,c,d)=>c<=d?a:b],23:[0,()=>.5],24:[2,(a,b)=>a*b],26:[1,a=>Math.sqrt(Math.max(0,a))],27:[1,a=>[a,a]],28:[2,(a,b)=>[b,a]],29:[1],30:[2]};
+function pdfMath(s,e,tmp=[]){const [n,fn]=PDF_MATH[e];if(s.length<n)return s;const a=s.splice(s.length-n);if(e===29)s.push(s.at(-1-Math.max(0,a[0]))||0);else if(e===30){const [k,j]=a;if(k>0&&k<=s.length){const t=s.splice(-k),q=((j%k)+k)%k;s.push(...t.slice(k-q),...t.slice(0,k-q))}}else{const r=fn(...a,tmp);Array.isArray(r)?s.push(...r):s.push(r)}return s}
 // CFF nudo o dentro OpenType, anche con i caratteri CID (FDArray e FDSelect). I suggerimenti per lo schermo si saltano.
 function pdfCff(v){const o=0,idx=p=>{const n=v.getUint16(p);if(!n)return {n:0,end:p+2,at:()=>[0,0]};const os=v.getUint8(p+2),rd=k=>{let x=0;for(let i=0;i<os;i++)x=x*256+v.getUint8(p+3+k*os+i);return x},b=p+2+(n+1)*os;return {n,end:b+rd(n),at:i=>[b+rd(i),b+rd(i+1)]}};
  const dict=(a,b)=>{const d={},st=[];for(let p=a;p<b;){const c=v.getUint8(p);if(c<22){let k=c;p++;if(c===12)k=1200+v.getUint8(p++);d[k]=st.splice(0);continue}
@@ -91,7 +94,7 @@ function pdfCff(v){const o=0,idx=p=>{const n=v.getUint16(p);if(!n)return {n:0,en
   const close=()=>{if(open)out.push(['Z']);open=false},mv=(dx,dy)=>{close();x+=dx;y+=dy;out.push(['M',x,y]);open=true},ln=(dx,dy)=>{x+=dx;y+=dy;out.push(['L',x,y])},cu=(a,b,e,f,h,k)=>{const x1=x+a,y1=y+b,x2=x1+e,y2=y1+f;x=x2+h;y=y2+k;out.push(['C',x1,y1,x2,y2,x,y])};
   // Il primo operatore che svuota la pila può avere in testa la larghezza del glifo.
   const take=()=>wide.set(g,pr.nw+st.shift()),wd=n=>{if(!w&&st.length>n)take();w=true};
-  const run=(a,b,d)=>{for(let p=a;p<b;){if(left--<0)throw Error('charstring');const b0=v.getUint8(p++);
+  const tmp=[];const run=(a,b,d)=>{for(let p=a;p<b;){if(left--<0)throw Error('charstring');const b0=v.getUint8(p++);
     if(b0>=32||b0===28){if(b0===28){st.push(v.getInt16(p));p+=2}else if(b0<247)st.push(b0-139);else if(b0<251)st.push((b0-247)*256+v.getUint8(p++)+108);else if(b0<255)st.push(-(b0-251)*256-v.getUint8(p++)-108);else{st.push(v.getInt32(p)/65536);p+=4}continue}
     switch(b0){
      case 1:case 3:case 18:case 23:case 19:case 20:if(!w&&st.length%2)take();w=true;stems+=st.length>>1;st.length=0;if(b0===19||b0===20)p+=stems+7>>3;break;
@@ -113,7 +116,7 @@ function pdfCff(v){const o=0,idx=p=>{const n=v.getUint16(p);if(!n)return {n:0,en
       if(st.length>3&&!deep){const [ax,ay,bc,ac]=st.slice(-4),pick=c=>byN.get(PDF_STANDARD[c])??0,keep=wide.get(g),A=draw(pick(bc),1),B=draw(pick(ac),1);out.push(...A,...pdfShift(B,[1,0,0,1,ax,ay]));wide.set(g,keep)}return true}
      case 12:{const e=v.getUint8(p++),s=st;if(e===35){cu(...s.slice(0,6));cu(...s.slice(6,12))}else if(e===34){cu(s[0],0,s[1],s[2],s[3],0);cu(s[4],0,s[5],-s[2],s[6],0)}else if(e===36){cu(...s.slice(0,5),0);cu(s[5],0,s[6],s[7],s[8],-(s[1]+s[3]+s[7]))}
       else if(e===37){const dx=s[0]+s[2]+s[4]+s[6]+s[8],dy=s[1]+s[3]+s[5]+s[7]+s[9];cu(...s.slice(0,6));Math.abs(dx)>Math.abs(dy)?cu(s[6],s[7],s[8],s[9],s[10],-dy):cu(s[6],s[7],s[8],s[9],-dx,s[10])}
-      else if(e===12&&s.length>1){const k=s.pop();s.push(s.pop()/k);break}st.length=0;break}
+      else if(PDF_MATH[e]){pdfMath(s,e,tmp);break}st.length=0;break}
      default:st.length=0}}return false};
   try{run(...cs.at(g),0)}catch(e){}close();return pr.m&&!deep?pdfShift(out,pr.m):out};
  // Senza elenco dei nomi ma con una codifica propria, i nomi sono solo quelli di serie e non dicono il vero: conta il codice.
@@ -220,15 +223,15 @@ function pdfSystemFont(name,flags){const n=name.replace(/^[A-Z]{6}\+/,''),low=n.
  return {family,weight:bold?700:400,style:italic?'italic':'normal',set,std,symbol:base==='symbol'?PDF_SYMBOL:base==='zapfdingbats'?PDF_ZAPF:null}}
 
 // Mappe CMap: gli intervalli dei codici e le corrispondenze verso CID o testo, lette con lo stesso lettore degli oggetti.
-function pdfCMap(b){const m={spaces:[],chars:new Map(),ranges:[],wmode:0,use:''},lx=new PdfLexer(b),num=s=>{let v=0;for(const c of s.bytes)v=v*256+c;return v};let last=null,kind='',args=[];
+function pdfCMap(b){const m={spaces:[],chars:new Map(),ranges:[],wmode:0,use:'',base:null,none:[]},lx=new PdfLexer(b),num=s=>{let v=0;for(const c of s.bytes)v=v*256+c;return v};let last=null,kind='',args=[];
  const flush=()=>{for(let i=0;i<args.length;){const a=args[i],z=args[i+1];if(!(a instanceof PdfStr)){i++;continue}
    if(kind==='char'){if(z===undefined)break;if(m.chars.size<2e5)m.chars.set(num(a),z);i+=2}
-   else{if(!(z instanceof PdfStr)){i++;continue}if(kind==='space'){if(a.bytes.length>0&&a.bytes.length<5&&m.spaces.length<1000)m.spaces.push({n:a.bytes.length,lo:a.bytes,hi:z.bytes})}else if(args[i+2]!==undefined)m.ranges.push([num(a),num(z),args[i+2]]);i+=kind==='space'?2:3}}args=[]};
+   else{if(!(z instanceof PdfStr)){i++;continue}if(kind==='space'){if(a.bytes.length>0&&a.bytes.length<5&&m.spaces.length<1000)m.spaces.push({n:a.bytes.length,lo:a.bytes,hi:z.bytes})}else if(args[i+2]!==undefined)(kind==='none'?m.none:m.ranges).push([num(a),num(z),args[i+2]]);i+=kind==='space'?2:3}}args=[]};
  for(let i=0;i<2e6;i++){const o=lx.next();if(o===PDF_EOF){if(kind)flush();break}
-  if(o instanceof PdfOp){const w=/^(begin|end)(codespacerange|cidrange|cidchar|bfrange|bfchar)$/.exec(o.op);if(w){if(kind)flush();kind=w[1]==='begin'?w[2]==='codespacerange'?'space':w[2].slice(-4)==='char'?'char':'range':'';args=[]}else if(o.op==='usecmap'&&last instanceof PdfName)m.use=last.name;else if(o.op==='def'&&m.w&&typeof last==='number')m.wmode=last}
+  if(o instanceof PdfOp){const w=/^(begin|end)(codespacerange|cidrange|cidchar|bfrange|bfchar|notdefrange)$/.exec(o.op);if(w){if(kind)flush();kind=w[1]==='begin'?w[2]==='codespacerange'?'space':w[2]==='notdefrange'?'none':w[2].slice(-4)==='char'?'char':'range':'';args=[]}else if(o.op==='usecmap'&&last instanceof PdfName)m.use=last.name;else if(o.op==='def'&&m.w&&typeof last==='number')m.wmode=last}
   else if(kind)args.push(o);m.w=m.w&&typeof o==='number'||pdfIsName(o,'WMode');last=o}
  m.ranges.sort((a,c)=>a[0]-c[0]);
- m.find=c=>{if(m.chars.has(c))return [m.chars.get(c),0];let lo=0,hi=m.ranges.length-1,at=-1;while(lo<=hi){const k=lo+hi>>1;if(m.ranges[k][0]<=c){at=k;lo=k+1}else hi=k-1}for(let k=at;k>=0&&k>at-8;k--)if(c<=m.ranges[k][1])return [m.ranges[k][2],c-m.ranges[k][0]];return null};
+ m.find=c=>{if(m.chars.has(c))return [m.chars.get(c),0];let lo=0,hi=m.ranges.length-1,at=-1;while(lo<=hi){const k=lo+hi>>1;if(m.ranges[k][0]<=c){at=k;lo=k+1}else hi=k-1}for(let k=at;k>=0&&k>at-8;k--)if(c<=m.ranges[k][1])return [m.ranges[k][2],c-m.ranges[k][0]];const b=m.base?.find(c);if(b)return b;for(const [a,z,v] of m.none)if(c>=a&&c<=z)return [v,0];return null};
  return m}
 const pdfUtf16=b=>{let s='';if(b.length===1)return String.fromCharCode(b[0]);for(let i=0;i+1<b.length;i+=2)s+=String.fromCharCode(b[i]<<8|b[i+1]);return s};
 // Il testo di un codice secondo ToUnicode; null se la mappa non lo dice.
@@ -285,7 +288,7 @@ function pdfCids(name){const e=Object.hasOwn(PDF_CIDS,name)?PDF_CIDS[name]:null;
 const PDF_ORDER='¯·ĂăĄąĎďĐĘęĚěĹĺĽľĿŀŃńŇňŐőŔŕŘřŚśŢţŤťŮůŰűŹźŻżΓΘΦαδεστφ‗‼ⁿ₧←↑→↓↔↕↨∟∩≡⌂⌐⌠⌡─│┌┐└┘├┤┬┴┼═║╒╓╔╕╖╗╘╙╚╛╜╝╞╟╠╡╢╣╤╥╦╧╨╩╪╫╬▀▄█▌▐░▒▓■▬▲►▼◄○◘◙☺☻☼♀♂♠♣♥♦♪♫Ĳĳŉ′″℅';
 const pdfOrder=(c,name)=>/trebuchet|impact|black|comic/i.test(name)?pdfGlyphText(PDF_MAC[c]):c<229?pdfGlyphText(PDF_MAC[c<172?c:c+1]):PDF_ORDER[c-229]||'';
 async function pdfCidFont(doc,dict,d,font,toUni,memo,lost){const face=font.face,en=await doc.key(dict,'Encoding');let map=null,uni=false,n=en?.name||'';
- if(en instanceof PdfStream){map=pdfCMap(await doc.stream(en));const w=await doc.key(en,'WMode');if(typeof w==='number')map.wmode=w;font.vertical=map.wmode===1;n=map.use;const u=await doc.key(en,'UseCMap');if(u instanceof PdfName)n=u.name}
+ if(en instanceof PdfStream){map=pdfCMap(await doc.stream(en));const w=await doc.key(en,'WMode');if(typeof w==='number')map.wmode=w;font.vertical=map.wmode===1;n=map.use;let m=map,e=en;for(let i=0;i<6;i++){const u=await doc.key(e,'UseCMap');if(u instanceof PdfName)n=u.name;if(!(u instanceof PdfStream)||u===e)break;m=m.base=pdfCMap(await doc.stream(e=u));n=m.use;if(!map.spaces.length)map.spaces=m.spaces}}
  else font.vertical=/(^|-)V$/.test(n);
  uni=/^Uni\w+-(UCS2|UTF16)-/.test(n);const asia=pdfAsian(n),by=asia&&new TextDecoder(asia),look=face&&(uni||asia)?face.cmap?.(3,10)||face.cmap?.(3,1)||face.cmap?.(0,3)||face.cmap?.(0,4):null;
  const si=await doc.key(d,'CIDSystemInfo'),so=await doc.key(si,'Ordering'),set=pdfCids(so instanceof PdfStr?pdfLatin(so.bytes):''),half=/RKSJ|EUC|B5|HW/.test(n)&&!/90msp|90pv|83pv|GBKp|pc-|ETenms|HK/.test(n)&&set?set[0]:1;
@@ -298,9 +301,10 @@ async function pdfCidFont(doc,dict,d,font,toUni,memo,lost){const face=font.face,
  const v2=await doc.list(d.get('DW2')),vy=typeof v2[0]==='number'?v2[0]:880,wy=typeof v2[1]==='number'?v2[1]:-1000;const guess=!face&&!set&&!gids&&!(map&&!map.chars.size&&!map.ranges.length&&!n)&&!/calibri|cambria|candara|consolas|constantia|corbel|segoe/i.test(font.name);if(!lack)lost();if(!face&&!toUni&&guess)doc.warn('font-sostituito',font.name);
  // W2: avanzamento e origine verticali, per singoli caratteri o per intervalli.
  const v2s=new Map(),z=await doc.list(d.get('W2'));for(let i=0;i<z.length;){const a=z[i],b=z[i+1];if(Array.isArray(b)){const l=await doc.list(b);for(let k=0;k+2<l.length;k+=3)v2s.set(a+k/3,l.slice(k,k+3));i+=2}else{if(a>=0&&b<65536)for(let c=a;c<=b;c++)v2s.set(c,z.slice(i+2,i+5));i+=5}}
- const glyph=(code,len)=>{const k=len*0x100000000+code;let g=memo.get(k);if(g)return g;let cid=code;if(map&&(map.chars.size||map.ranges.length)){const f=map.find(code);cid=f&&typeof f[0]==='number'?f[0]+f[1]:0}
+ let own0=false;for(let m=map;m;m=m.base)if(m.chars.size||m.ranges.length)own0=true;
+ const glyph=(code,len)=>{const k=len*0x100000000+code;let g=memo.get(k);if(g)return g;const f=map?.find(code),own=f&&typeof f[0]==='number';let cid=own?f[0]+f[1]:own0&&!/^Identity-/.test(n)?0:code;
   let t=pdfToText(toUni,code);const u=uni?code>65535?String.fromCharCode(code>>>16,code&65535):String.fromCharCode(code):by?by.decode(Uint8Array.of(code>>>24,code>>16&255,code>>8&255|seven,code&255|seven).subarray(4-len)).replace('\ufffd',''):'';
-  if(uni||by){cid=toCid(u);if(!cid&&u&&face&&!look&&set&&u>' ')doc.warn('mappa-non-supportata',n)}
+  if((uni||by)&&!own){cid=toCid(u);if(!cid&&u&&face&&!look&&set&&u>' ')doc.warn('mappa-non-supportata',n)}
   if(t==null)t=u||(uni||by?'':set?.text[cid]||(guess?pdfOrder(cid,font.name):''));
   const id=!face?0:look?look(u.codePointAt(0)||0):gids?(gids[cid*2]<<8|gids[cid*2+1])||0:face.byCid(cid),w=by&&len<2&&!W.size&&!spans.length?half>1?500:pdfStdWidth('h',t):width(cid),V=v2s.get(cid);
   g={code,width:w,gid:id,text:t,space:len===1&&code===32,name:'',cid};if(font.vertical){g.wy=V?V[0]:wy;g.vx=V?V[1]:w/2;g.vy=V?V[2]:vy}memo.set(k,g);return g};

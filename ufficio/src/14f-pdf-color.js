@@ -49,7 +49,9 @@ async function pdfColorSpace(doc,o,res,deep=0){o=await doc.get(o);if(deep>8)retu
   if(d){const k=PDF_DEFAULTS[d.name];if(all instanceof PdfDict&&all.has(k)){const c=await doc.get(all.get(k));if(!(c instanceof PdfName)){const s=await pdfColorSpace(doc,c,null,deep+1);if(s?.n===d.n)return s}}return d===PDF_CMYK&&doc.cmyk||d}doc.warn('colore-sconosciuto',o.name);return null}
  if(!Array.isArray(o)){if(o!==null)doc.warn('colore-sconosciuto');return null}
  doc.spaces=doc.spaces||new WeakMap();if(doc.busy.has(o)){doc.warn('colore-sconosciuto');return null}
- return doc.remember(doc.spaces,o,async()=>{doc.busy.add(o);try{return await pdfSpaceOf(doc,o,res,deep)}finally{doc.busy.delete(o)}})}
+ // Con colori predefiniti propri della pagina lo stesso spazio può dare altri colori: ha una memoria a parte.
+ let memo=doc.spaces;const all=res&&await doc.key(res,'ColorSpace');if(all instanceof PdfDict&&Object.values(PDF_DEFAULTS).some(k=>all.has(k))){memo=doc.apart??=new WeakMap();memo.has(all)||memo.set(all,new WeakMap());memo=memo.get(all)}
+ return doc.remember(memo,o,async()=>{doc.busy.add(o);try{return await pdfSpaceOf(doc,o,res,deep)}finally{doc.busy.delete(o)}})}
 async function pdfSpaceOf(doc,o,res,deep){const kind=(await doc.get(o[0]))?.name,sub=x=>pdfColorSpace(doc,x,res,deep+1);
  if((kind==='CalGray'||kind==='CalRGB')&&o.length>1){const d=await doc.get(o[1]),l=async k=>pdfList(await doc.key(d,k)).filter(Number.isFinite);return pdfPlain(pdfCal(kind==='CalRGB'?3:1,await l('WhitePoint'),await l('Gamma'),await l('Matrix')))}
  if(o.length===1||PDF_DEVICE[kind])return sub(o[0]);

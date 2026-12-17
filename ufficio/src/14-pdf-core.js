@@ -219,7 +219,7 @@ class PdfCrypt{
   if(v instanceof PdfDict){const m=new Map();for(const [k,x] of v.map)m.set(k,await this.object(x,num,gen));return new PdfDict(m)}
   if(v instanceof PdfStream)return new PdfStream(await this.object(v.dict,num,gen),v.bytes,num,gen);return v}
  async stream(s){const d=s.dict,f=pdfList(d.get('Filter'))[0];let m=this.stmF;if(pdfIsName(d.get('Type'),'XRef')||!this.meta&&pdfIsName(d.get('Type'),'Metadata'))return s.bytes;
-  if(pdfIsName(f,'Crypt')){const p=pdfList(d.get('DecodeParms'))[0],n=p instanceof PdfDict?p.get('Name')?.name:null;m=this.methods[n||'Identity']||'None'}return this.data(s.bytes,s.num,s.gen,m)}
+  if(pdfIsName(f,'Crypt')){const p=pdfList(await this.doc.get(d.get('DecodeParms')))[0],n=(await this.doc.key(await this.doc.get(p),'Name'))?.name;m=this.methods[n||'Identity']||'None'}return this.data(s.bytes,s.num,s.gen,m)}
 }
 // Trova la chiave del file con la password data (come utente o come proprietario) e prepara la decifratura.
 PdfDoc.prototype.setup=async function(){const ref=this.trailer.get('Encrypt'),e=await this.get(ref);if(!(e instanceof PdfDict))return;
@@ -238,7 +238,7 @@ PdfDoc.prototype.setup=async function(){const ref=this.trailer.get('Encrypt'),e=
  const hash=async(p,salt,u)=>{let k=await sha(pdfCat(p,salt,u));if(R===5)return k;for(let i=1;;i++){const one=pdfCat(p,k,u),all=new Uint8Array(one.length*64);for(let j=0;j<64;j++)all.set(one,j*one.length);const x=await pdfAes(k.slice(0,16),k.slice(16,32),all,true);let s=0;for(let j=0;j<16;j++)s+=x[j];k=await sha(x,[256,384,512][s%3]);if(i>=64&&x[x.length-1]<=i-32)return k.slice(0,32)}};
  const fresh=async(p,s,u,box)=>pdfSame(await hash(p,s.subarray(32,40),u),s,32)?pdfAes(await hash(p,s.subarray(40,48),u),new Uint8Array(16),box.subarray(0,32)):null;
  // Le revisioni vecchie usano un byte per lettera, le nuove UTF-8.
- const pw=this.password||'',forms=R>=5?[new TextEncoder().encode(pw.normalize('NFKC')).slice(0,127)]:[Uint8Array.from(pw,c=>c.charCodeAt(0)),new TextEncoder().encode(pw)],none=new Uint8Array(0);let key=null,full=false;
+ const pw=this.password||'',forms=R>=5?[new TextEncoder().encode(pw.normalize('NFKC')).slice(0,127)]:[Uint8Array.from(pw,c=>{const k=PDF_DOC_HI.indexOf(c),l=PDF_DOC_LO.indexOf(c);return k>=0?128+k:l>=0?24+l:c.charCodeAt(0)}),Uint8Array.from(pw,c=>c.charCodeAt(0)),new TextEncoder().encode(pw)],none=new Uint8Array(0);let key=null,full=false;
  for(const p of forms){key=R>=5?await fresh(p,U,none,UE):user(p);if(key)break}
  for(const p of forms){const k=R>=5?await fresh(p,O,U.slice(0,48),OE):owner(p);if(k){key=k;full=true;break}}
  if(!key)throw pdfError('password',pw?'La password non è giusta':'Il PDF chiede una password');

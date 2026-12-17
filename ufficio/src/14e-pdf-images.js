@@ -107,7 +107,7 @@ function pdfRow97(a,s,n,o,k){const e=s+n;let i=s+o;if(!o){a[i]+=2*k*a[s+1];i+=2}
 async function pdfJpx(b,{warn=()=>{},pause=null,limit=PDF_LIMITS.image,fit=()=>0,raw=false}={}){const u16=p=>b[p]<<8|b[p+1],u32=p=>u16(p)*65536+u16(p+2);let at=0,pal=null,map=null,cdef=null,color=0,icc=null;
  const box=(p,end,deep)=>{while(p+8<=end){let n=u32(p),s=p+8;const t=pdfLatin(b,p+4,p+8);if(n===1){n=u32(p+8)*4294967296+u32(p+12);s=p+16}if(!n||p+n>end)n=end-p;const e=p+n;
    if(t==='jp2h'&&!deep)box(s,e,1);else if(t==='jp2c'){at=s;return}
-   else if(t==='colr'&&!color&&!icc){if(b[s]===1)color=u32(s+3);else if(b[s]===2)icc=b.subarray(s+3,e)}
+   else if(t==='colr'&&!color&&!icc){if(b[s]===1)color=u32(s+3)||100;else if(b[s]===2)icc=b.subarray(s+3,e)}
    else if(t==='pclr'){const m=u16(s),c=b[s+2],d=[...b.subarray(s+3,s+3+c)].map(v=>(v&127)+1);let q=s+3+c;pal={d,t:[]};for(let i=0;i<m&&q<e;i++)for(let j=0;j<c;j++){const w=d[j]>8?2:1;pal.t.push(w===2?u16(q):b[q]);q+=w}}
    else if(t==='cmap'){map=[];for(let q=s;q+4<=e;q+=4)map.push([u16(q),b[q+2],b[q+3]])}
    else if(t==='cdef'){cdef=[];for(let i=0,c=u16(s);i<c&&s+2+i*6+6<=e;i++)cdef.push([u16(s+2+i*6),u16(s+4+i*6),u16(s+6+i*6)])}
@@ -119,20 +119,24 @@ async function pdfJpx(b,{warn=()=>{},pause=null,limit=PDF_LIMITS.image,fit=()=>0
  if(!comps.length)return null;const n=comps.length,prec=Math.min(8,Math.max(...comps.map(c=>c.prec))),data=new Uint8ClampedArray(w*h*n);
  const put=(c,o,k,n,prec)=>{const {a,cw,ch,dx,dy}=c,div=c.prec>prec?(2**c.prec-1)/(2**prec-1):c.prec<prec?(2**c.prec-1)/(2**prec-1):1;if(cw===w&&ch===h){if(div===1)for(let i=0,j=k;i<a.length;i++,j+=n)o[j]=a[i];else for(let i=0,j=k;i<a.length;i++,j+=n)o[j]=a[i]/div}else for(let y=0,j=k;y<h;y++){const r=Math.min(ch-1,y/dy|0)*cw;for(let x=0;x<w;x++,j+=n)o[j]=a[r+Math.min(cw-1,x/dx|0)]/div}};
  for(let k=0;k<n;k++){if(pause)await pause();put(comps[k],data,k,n,prec)}
- if(color===18&&n===3)for(let i=0;i<data.length;i+=3){const Y=data[i],cb=data[i+1]-128,cr=data[i+2]-128;data[i]=Y+1.402*cr;data[i+1]=Y-.344136286*cb-.714136286*cr;data[i+2]=Y+1.772*cb}
- let A=null;if(alpha){A=new Uint8ClampedArray(w*h);put(alpha,A,0,1,8)}return {w,h,W:img.W,H:img.H,n,prec,data,color,icc,alpha:A,pre}}
+ if((color===18||color===3)&&n===3)for(let i=0;i<data.length;i+=3){const Y=data[i],cb=data[i+1]-128,cr=data[i+2]-128;data[i]=Y+1.402*cr;data[i+1]=Y-.344136286*cb-.714136286*cr;data[i+2]=Y+1.772*cb}
+ // Gli altri spazi enumerati: bianco e nero con lo zero bianco, luminanza e colore nelle varianti video, CMY e YCCK.
+ if(color===100&&n===1||color===11&&n===3)for(let i=0;i<data.length;i++)data[i]=(1<<prec)-1-data[i];
+ if((color===1||color===4)&&n===3){const [r,g,h,b]=color===1?[1.5748,.1873,.4681,1.8556]:[1.402,.344136,.714136,1.772];for(let i=0;i<data.length;i+=3){const Y=(data[i]-16)*255/219,u=(data[i+1]-128)*255/224,v=(data[i+2]-128)*255/224;data[i]=Y+r*v;data[i+1]=Y-g*u-h*v;data[i+2]=Y+b*u}}
+ if(color===13&&n===4){for(let i=0;i<data.length;i+=4){const Y=data[i],u=data[i+1]-128,v=data[i+2]-128;data[i]=255-(Y+1.402*v);data[i+1]=255-(Y-.344136*u-.714136*v);data[i+2]=255-(Y+1.772*u)}color=12}
+ let A=null;if(alpha){A=new Uint8ClampedArray(w*h);put(alpha,A,0,1,8)}return {w,h,W:img.W,H:img.H,n,prec,data,color,icc,alpha:A,pre,deep:Math.max(...comps.map(c=>c.prec))}}
 async function pdfJpxCode(b,p,{warn,pause,limit,fit}){const u16=p=>b[p]<<8|b[p+1],u32=p=>u16(p)*65536+u16(p+2),L=b.length,C=[],tiles=new Map(),main={cod:null,coc:[],qcd:null,qcc:[],rgn:[],poc:null},ppm=[];let X=0,Y=0,X0=0,Y0=0,TW=0,TH=0,TX=0,TY=0,bad=false;
- const style=(p,e,own)=>{const o={levels:b[p],cw:(b[p+1]&15)+2,ch:(b[p+2]&15)+2,style:b[p+3],rev:b[p+4]===1,pp:null};if(own){o.pp=[];for(let i=p+5;i<e;i++)o.pp.push([b[i]&15,b[i]>>4])}return o.levels<=32&&o.cw<=10&&o.ch<=10&&o.cw+o.ch<=12?o:null};
+ const style=(p,e,own)=>{const o={levels:b[p],cw:(b[p+1]&15)+2,ch:(b[p+2]&15)+2,style:b[p+3],rev:b[p+4]===1,pp:null};if(own){o.pp=[];for(let i=p+5;i<e;i++)o.pp.push([b[i]&15,b[i]>>4])}return !(o.style&64)&&o.levels<=32&&o.cw<=10&&o.ch<=10&&o.cw+o.ch<=12?o:null};
  const quant=(p,e)=>{const s=b[p++],o={kind:s&31,guard:s>>5,s:[]};if(o.kind>2)return null;while(p<e){if(o.kind===0)o.s.push([b[p++]>>3,0]);else{const v=u16(p);o.s.push([v>>11,v&2047]);p+=2}}return o.s.length?o:null};
  const marks=(m,s,e,o)=>{const big=C.length>256,ci=big?u16(s):b[s],q=s+(big?2:1);
-  if(m===0x52){const k=style(s+5,e,b[s]&1);if(!k)throw Error('JPX');o.cod={...k,sop:b[s]&2,eph:b[s]&4,prog:b[s+1],layers:u16(s+2),mct:b[s+4]};if(o!==main)o.coc=[]}
+  if(m===0x52){const k=style(s+5,e,b[s]&1);if(!k)throw Error('JPX');o.cod={...k,sop:b[s]&2,eph:b[s]&4,prog:b[s+1],layers:u16(s+2),mct:b[s+4]}}
   else if(m===0x53){const k=style(q+1,e,b[q]&1);if(k)o.coc[ci]=k}
-  else if(m===0x5C){o.qcd=quant(s,e);if(o!==main)o.qcc=[]}else if(m===0x5D)o.qcc[ci]=quant(q,e);else if(m===0x5E)o.rgn[ci]=b[q+1];
+  else if(m===0x5C){o.qcd=quant(s,e)}else if(m===0x5D)o.qcc[ci]=quant(q,e);else if(m===0x5E)o.rgn[ci]=b[q+1];
   else if(m===0x5F){const l=o.poc=o.poc||[],k=big?9:7;for(let i=s;i+k<=e;i+=k)l.push(big?[b[i],u16(i+1),u16(i+3),b[i+5],u16(i+6),b[i+8]]:[b[i],b[i+1],u16(i+2),b[i+4],b[i+5]||256,b[i+6]])}};
  try{while(p+3<L){const m=u16(p);if(m===0xFFD9)break;const n=u16(p+2),s=p+4,e=p+2+n;if(e>L||n<2){bad=true;break}
   if(m===0xFF51){X=u32(s+2);Y=u32(s+6);X0=u32(s+10);Y0=u32(s+14);TW=u32(s+18);TH=u32(s+22);TX=u32(s+26);TY=u32(s+30);const n=u16(s+34);if(!n||n>64||X<=X0||Y<=Y0||!TW||!TH||TX>X0||TY>Y0||(X-X0)*(Y-Y0)>limit)return null;for(let i=0;i<n;i++){const k=s+36+i*3;C.push({prec:(b[k]&127)+1,sg:b[k]>>7,dx:b[k+1],dy:b[k+2]});if(!b[k+1]||!b[k+2]||C[i].prec>30)return null}}
   else if(m===0xFF90){if(!C.length)return null;const t=u16(s),len=u32(s+2),part=b[s+6];let end=len?p+len:L;if(end>L){end=L;bad=true}let o=tiles.get(t);if(!o){o={cod:null,coc:[],qcd:null,qcc:[],rgn:[],poc:null,data:[],ppt:[],ppm:[]};tiles.set(t,o)}
-   let q=e,parsed=false;while(q+3<end){const k=u16(q);if(k===0xFF93){q+=2;parsed=true;break}const z=u16(q+2);if(k===0xFF61)o.ppt.push([b[q+4],b.subarray(q+5,q+2+z)]);else marks(k&255,q+4,Math.min(end,q+2+z),o);q+=2+Math.max(2,z)}
+   let q=e,parsed=false;while(q+3<end){const k=u16(q);if(k===0xFF93){q+=2;parsed=true;break}const z=u16(q+2);if(k===0xFF61)o.ppt.push([(o.parts||0)*256+b[q+4],b.subarray(q+5,q+2+z)]);else marks(k&255,q+4,Math.min(end,q+2+z),o);q+=2+Math.max(2,z)}
    o.parts=(o.parts||0)+1;if(parsed){o.data.push(b.subarray(q,end));o.ppm.push(tiles.n=(tiles.n||0)+1)}p=Math.max(end,p+12);continue}
   else if(m===0xFF60)ppm.push([b[s],b.subarray(s+1,e)]);else marks(m&255,s,e,main);
   p=e}}catch(e){if(!tiles.size)return null;bad=true}
